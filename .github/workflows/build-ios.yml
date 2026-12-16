@@ -27,7 +27,7 @@ permissions:
 jobs:
   build-ios:
     name: Build iOS App (macOS)
-    runs-on: macos-26
+    runs-on: macos-15-intel
     timeout-minutes: 25
 
     steps:
