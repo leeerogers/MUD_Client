@@ -16,7 +16,7 @@ on:
         description: "Marketing Version (CFBundleShortVersionString)"
         required: false
         type: string
-        default: "1.0.7"
+        default: "1.0.8"
   push:
     branches:
       - main
@@ -241,7 +241,7 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_NUM="$(( ${{ github.run_number }} + 10 ))"
-          VERSION="${{ inputs.marketing_version || '1.0.7' }}"
+          VERSION="${{ inputs.marketing_version || '1.0.8' }}"
 
           xcodebuild archive \
             -project WuShenMud.xcodeproj \

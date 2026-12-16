@@ -713,7 +713,7 @@ public final class MudGameStore {
             }
 
         case "actions":
-            generalActions = parseCommandButtons(data["actions"])
+            parseActionsPacket(data["actions"])
             updateCombatSkills(from: data["skills"])
 
         case "perform":
@@ -766,11 +766,13 @@ public final class MudGameStore {
         case "removeAction":
             let itemId = data["id"].stringValue
             quickItemSlots.removeAll { $0.id == itemId }
+            generalActions.removeAll { $0.cmd == "use \(itemId)" || $0.cmd == itemId }
 
         case "disobj":
             let itemId = data["id"].stringValue
             if data["remove"].boolValue {
                 quickItemSlots.removeAll { $0.id == itemId }
+                generalActions.removeAll { $0.cmd == "use \(itemId)" || $0.cmd == itemId }
             } else if let idx = quickItemSlots.firstIndex(where: { $0.id == itemId }) {
                 let timeMs = data["time"].intValue
                 if timeMs > 0 {
@@ -1581,6 +1583,42 @@ public final class MudGameStore {
     }
 
     // MARK: - 内部解析辅助
+
+    private func parseActionsPacket(_ val: MudJSONValue) {
+        let oldQuickMap = Dictionary(uniqueKeysWithValues: quickItemSlots.map { ($0.id, $0) })
+        var newQuickItems: [MudSkillActionSlot] = []
+        var newGeneral: [MudCommandButton] = []
+
+        for item in val.array ?? [] {
+            let cmd = item["cmd"].stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawName = item["name"].stringValue
+            let plainName = MudRichText.stripAllTags(rawName)
+            guard !cmd.isEmpty, !plainName.isEmpty else { continue }
+
+            if cmd.hasPrefix("use ") {
+                let itemId = String(cmd.dropFirst(4)).trimmingCharacters(in: .whitespaces)
+                guard !itemId.isEmpty else { continue }
+                let baseCd = item["distime"].intValue
+                let prev = oldQuickMap[itemId]
+                newQuickItems.append(
+                    MudSkillActionSlot(
+                        id: itemId,
+                        rawName: rawName,
+                        plainName: plainName,
+                        baseCooldownMs: baseCd,
+                        cooldownEndAt: prev?.cooldownEndAt,
+                        cooldownTotalMs: max(prev?.cooldownTotalMs ?? 0, max(500, baseCd)),
+                        isQuickItem: true
+                    )
+                )
+            } else {
+                newGeneral.append(MudCommandButton(name: plainName, cmd: cmd))
+            }
+        }
+
+        quickItemSlots = newQuickItems
+        generalActions = newGeneral
+    }
 
     private func parseCommandButtons(_ val: MudJSONValue) -> [MudCommandButton] {
         (val.array ?? []).compactMap { item in

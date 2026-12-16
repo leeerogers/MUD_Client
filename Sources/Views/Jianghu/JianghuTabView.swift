@@ -445,20 +445,34 @@ struct JianghuTabView: View {
 
     private func activityBanner(_ act: MudActivityState) -> some View {
         HStack(spacing: 8) {
-            ProgressView()
-                .controlSize(.small)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(act.title)
-                    .font(WuxiaTheme.captionFont.weight(.bold))
-                    .foregroundStyle(WuxiaTheme.primaryInk)
-                if let firstDesc = act.descriptions.first {
-                    Text(MudRichText.stripAllTags(firstDesc))
-                        .font(.caption2)
-                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                        .lineLimit(1)
+            Button {
+                WuxiaHaptics.lightTap()
+                store.sendCommand("state info")
+            } label: {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(act.title)
+                            .font(WuxiaTheme.captionFont.weight(.bold))
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                        if let firstDesc = act.descriptions.first {
+                            Text(MudRichText.stripAllTags(firstDesc))
+                                .font(.caption2)
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                .lineLimit(1)
+                        }
+                    }
                 }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+
             Spacer()
+
+            WuxiaActionChip("进度", style: .secondary) {
+                store.sendCommand("state info")
+            }
             ForEach(act.commands) { btn in
                 WuxiaActionChip(btn.name, style: .gold) {
                     store.sendCommand(btn.cmd)
@@ -652,47 +666,40 @@ struct JianghuTabView: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
 
-            // 100ms 刷新率的紧凑单行绝招与快捷动作条（固定单行高度，绝不纵向拉伸！）
-            TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 7) {
-                        ForEach(store.combatSkillSlots) { slot in
-                            CircularCooldownSkillButton(
-                                title: slot.plainName,
-                                remainingSeconds: slot.remainingSeconds(at: timeline.date),
-                                totalSeconds: slot.totalSeconds,
-                                isItem: false
-                            ) {
-                                store.sendCommand("perform \(slot.id)")
+            // 常驻紧凑日常与场景动作栏（还原原版 def_actions：打坐 / 疗伤 / 挖矿 / 观察 / 战时逃跑 / 修炼收功，绝不被绝招挤没）
+            everydayActionStrip
+
+            // 100ms 刷新率的紧凑单行绝招与快捷丹药冷却栏
+            if !store.combatSkillSlots.isEmpty || !store.quickItemSlots.isEmpty {
+                TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 7) {
+                            ForEach(store.combatSkillSlots) { slot in
+                                CircularCooldownSkillButton(
+                                    title: slot.plainName,
+                                    remainingSeconds: slot.remainingSeconds(at: timeline.date),
+                                    totalSeconds: slot.totalSeconds,
+                                    isItem: false
+                                ) {
+                                    store.sendCommand("perform \(slot.id)")
+                                }
+                            }
+
+                            ForEach(store.quickItemSlots) { itemSlot in
+                                CircularCooldownSkillButton(
+                                    title: itemSlot.plainName,
+                                    remainingSeconds: itemSlot.remainingSeconds(at: timeline.date),
+                                    totalSeconds: itemSlot.totalSeconds,
+                                    isItem: true
+                                ) {
+                                    store.sendCommand("use \(itemSlot.id)")
+                                }
                             }
                         }
-
-                        ForEach(store.quickItemSlots) { itemSlot in
-                            CircularCooldownSkillButton(
-                                title: itemSlot.plainName,
-                                remainingSeconds: itemSlot.remainingSeconds(at: timeline.date),
-                                totalSeconds: itemSlot.totalSeconds,
-                                isItem: true
-                            ) {
-                                store.sendCommand("use \(itemSlot.id)")
-                            }
-                        }
-
-                        ForEach(store.generalActions) { act in
-                            WuxiaActionChip(act.name, style: .secondary) {
-                                store.sendCommand(act.cmd)
-                            }
-                        }
-
-                        if store.combatSkillSlots.isEmpty && store.generalActions.isEmpty {
-                            WuxiaActionChip("打坐", style: .secondary) { store.sendCommand("dazuo") }
-                            WuxiaActionChip("疗伤", style: .secondary) { store.sendCommand("liaoshang") }
-                            WuxiaActionChip("观察", style: .secondary) { store.sendCommand("look") }
-                        }
+                        .padding(.horizontal, 12)
                     }
-                    .padding(.horizontal, 12)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
 
             // 潜能 · 经验 · 银两 实时单行状态条（点击可立即刷新）
@@ -782,6 +789,114 @@ struct JianghuTabView: View {
         }
         .padding(.bottom, 4)
         .background(WuxiaTheme.cardBackground)
+    }
+
+    private var everydayActionStrip: some View {
+        let isDamaged = store.playerHp < store.playerMaxHp
+        let actTitle = store.activityState?.title ?? ""
+        let isMeditating = actTitle.contains("打坐")
+        let isHealing = actTitle.contains("疗伤")
+        let builtinCmds: Set<String> = ["dazuo", "liaoshang", "wakuang", "look", "escape", "state stop", "state info"]
+
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                if store.inCombat {
+                    compactQuickPill("逃跑", icon: "figure.run", tint: .white, fill: WuxiaTheme.cinnabarRed, border: WuxiaTheme.cinnabarRed) {
+                        store.sendCommand("escape")
+                    }
+                }
+
+                if let act = store.activityState {
+                    if !act.noStop {
+                        compactQuickPill("收功", icon: "stop.circle.fill", tint: .white, fill: WuxiaTheme.cinnabarRed, border: WuxiaTheme.cinnabarRed) {
+                            store.sendCommand("state stop")
+                        }
+                    }
+                    compactQuickPill("进度", icon: "clock", tint: WuxiaTheme.bronzeGold, fill: WuxiaTheme.bronzeGold.opacity(0.14), border: WuxiaTheme.bronzeGold.opacity(0.5)) {
+                        store.sendCommand("state info")
+                    }
+                }
+
+                compactQuickPill(
+                    isMeditating ? "打坐中" : "打坐",
+                    icon: "sparkles",
+                    tint: isMeditating ? .white : WuxiaTheme.primaryInk,
+                    fill: isMeditating ? WuxiaTheme.qiAzure : WuxiaTheme.elevatedSlotBackground,
+                    border: isMeditating ? WuxiaTheme.qiAzure : WuxiaTheme.hairlineBorder
+                ) {
+                    store.sendCommand(isMeditating ? "state info" : "dazuo")
+                }
+
+                compactQuickPill(
+                    isHealing ? "疗伤中" : "疗伤",
+                    icon: "cross.case.fill",
+                    tint: isHealing ? .white : (isDamaged ? WuxiaTheme.jadeGreen : WuxiaTheme.primaryInk),
+                    fill: isHealing ? WuxiaTheme.jadeGreen : (isDamaged ? WuxiaTheme.jadeGreen.opacity(0.14) : WuxiaTheme.elevatedSlotBackground),
+                    border: isHealing ? WuxiaTheme.jadeGreen : (isDamaged ? WuxiaTheme.jadeGreen.opacity(0.6) : WuxiaTheme.hairlineBorder)
+                ) {
+                    store.sendCommand(isHealing ? "state info" : "liaoshang")
+                }
+
+                compactQuickPill("挖矿", icon: "hammer.fill", tint: WuxiaTheme.primaryInk, fill: WuxiaTheme.elevatedSlotBackground, border: WuxiaTheme.hairlineBorder) {
+                    store.sendCommand("wakuang")
+                }
+
+                compactQuickPill("观察", icon: "eye", tint: WuxiaTheme.primaryInk, fill: WuxiaTheme.elevatedSlotBackground, border: WuxiaTheme.hairlineBorder) {
+                    store.sendCommand("look")
+                }
+
+                // 同步透出当前房间专属动作（如药林「采药」、岸边「钓鱼」、秘境交互等）
+                ForEach(store.roomCommands.filter { !builtinCmds.contains($0.cmd) }) { cmd in
+                    compactQuickPill(cmd.name, icon: "hand.tap", tint: WuxiaTheme.bronzeGold, fill: WuxiaTheme.bronzeGold.opacity(0.14), border: WuxiaTheme.bronzeGold.opacity(0.5)) {
+                        store.sendCommand(cmd.cmd)
+                    }
+                }
+
+                // 其他非 use 类快捷指令
+                ForEach(store.generalActions.filter { !builtinCmds.contains($0.cmd) }) { act in
+                    compactQuickPill(act.name, icon: "bolt.fill", tint: WuxiaTheme.primaryInk, fill: WuxiaTheme.elevatedSlotBackground, border: WuxiaTheme.hairlineBorder) {
+                        store.sendCommand(act.cmd)
+                    }
+                }
+            }
+            .padding(.horizontal, 12)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func compactQuickPill(
+        _ title: String,
+        icon: String,
+        tint: Color,
+        fill: Color,
+        border: Color,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button {
+            WuxiaHaptics.lightTap()
+            action()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: icon)
+                    .font(.system(size: 10.5, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(tint)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 28, maxHeight: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(fill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(border, lineWidth: 0.9)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func submitRawCommand() {
