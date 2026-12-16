@@ -10,6 +10,7 @@ struct JianghuTabView: View {
     @State private var isShowingCompassSheet: Bool = false
     @State private var compassInitialSegment: Int = 1
     @State private var isShowingChatSheet: Bool = false
+    @State private var isShowingGMPanel: Bool = false
     @State private var isShowingCommandInput: Bool = false
     @State private var rawCommandDraft: String = ""
     @State private var isLogNearBottom: Bool = true
@@ -68,6 +69,11 @@ struct JianghuTabView: View {
         }
         .sheet(isPresented: $isShowingChatSheet) {
             ChannelChatSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $isShowingGMPanel) {
+            GMConsoleSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -636,6 +642,38 @@ struct JianghuTabView: View {
                         }
                         .buttonStyle(.plain)
                         .padding(10)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if store.isAdmin {
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            isShowingGMPanel = true
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "crown.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                Text("GM")
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            }
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .padding(.horizontal, 10)
+                            .frame(height: 30)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(WuxiaTheme.cardBackground.opacity(0.94))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.7), lineWidth: 1)
+                            )
+                            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 10)
+                        .padding(.trailing, 12)
+                        .accessibilityLabel("打开 GM 管理控制台")
                     }
                 }
             }

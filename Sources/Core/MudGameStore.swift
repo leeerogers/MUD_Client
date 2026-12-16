@@ -105,6 +105,8 @@ public final class MudGameStore {
     public var playerId: String = ""
     public var playerName: String = ""
     public var realmLevel: Int = 0
+    public var userLevel: Int = 0
+    public var isAdmin: Bool { userLevel >= 6 }
     public var playerHp: Int = 100
     public var playerMaxHp: Int = 100
     public var playerMp: Int = 100
@@ -608,6 +610,7 @@ public final class MudGameStore {
         case "login":
             playerId = data["id"].stringValue
             realmLevel = max(0, min(6, data["level"].intValue))
+            userLevel = max(0, data["user_level"].intValue)
             if let settingObj = data["setting"].object {
                 var dict: [String: String] = [:]
                 for (k, v) in settingObj {
@@ -1839,6 +1842,7 @@ public final class MudGameStore {
 
     private func resetRuntimeWorldState() {
         playerId = ""
+        userLevel = 0
         inCombat = false
         isDead = false
         activityState = nil
