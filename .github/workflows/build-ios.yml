@@ -241,7 +241,9 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_NUM="$(( ${{ github.run_number }} + 10 ))"
-          VERSION="${{ inputs.marketing_version || '1.0.12' }}"
+          YML_VER="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\([^"]*\)".*/\1/p' project.yml | head -n 1)"
+          VERSION="${{ inputs.marketing_version }}"
+          if [ -z "$VERSION" ]; then VERSION="${YML_VER:-1.0.14}"; fi
 
           xcodebuild archive \
             -project WuShenMud.xcodeproj \

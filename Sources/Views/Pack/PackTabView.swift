@@ -13,6 +13,7 @@ struct PackTabView: View {
     @State private var bagFilterType: Int = -1
     @State private var selectedItemForSheet: MudPackItem?
     @State private var customForgeTarget: MudPackItem?
+    @State private var quickDropTarget: (item: MudPackItem, count: Int)?
 
     private var filteredBagItems: [MudPackItem] {
         if bagFilterType < 0 { return store.packItems }
@@ -46,6 +47,22 @@ struct PackTabView: View {
             CustomForgeSheet(store: store, item: item)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .alert("确认丢弃物品？", isPresented: Binding(
+            get: { quickDropTarget != nil },
+            set: { if !$0 { quickDropTarget = nil } }
+        )) {
+            Button("取消", role: .cancel) { quickDropTarget = nil }
+            Button("确认丢弃", role: .destructive) {
+                if let target = quickDropTarget {
+                    store.sendCommand("drop \(target.count) \(target.item.id)")
+                }
+                quickDropTarget = nil
+            }
+        } message: {
+            if let target = quickDropTarget {
+                Text("即将丢弃 \(target.count)\(target.item.unit)「\(target.item.plainName)」，丢弃后无法找回。")
+            }
         }
     }
 
@@ -151,6 +168,47 @@ struct PackTabView: View {
                                 }
                             }
                             .buttonStyle(.plain)
+                            .contextMenu {
+                                if item.canEquip {
+                                    Button {
+                                        store.sendCommand("eq \(item.id)")
+                                    } label: {
+                                        Label("穿戴上身", systemImage: "shield.lefthalf.filled")
+                                    }
+                                }
+                                if item.canUse {
+                                    Button {
+                                        store.sendCommand("use \(item.id)")
+                                    } label: {
+                                        Label("使用一次", systemImage: "sparkles")
+                                    }
+                                }
+                                Button {
+                                    store.sendCommand("store \(item.count) \(item.id)")
+                                } label: {
+                                    Label("存入仓库", systemImage: "archivebox")
+                                }
+                                Button {
+                                    store.sendCommand("lockobj \(item.id)")
+                                } label: {
+                                    Label(item.isLocked ? "解除锁定" : "锁定保护", systemImage: item.isLocked ? "lock.open" : "lock")
+                                }
+                                if !item.isLocked {
+                                    Divider()
+                                    Button(role: .destructive) {
+                                        quickDropTarget = (item, 1)
+                                    } label: {
+                                        Label(item.count > 1 ? "丢弃 1 \(item.unit)" : "丢弃物品", systemImage: "trash")
+                                    }
+                                    if item.count > 1 {
+                                        Button(role: .destructive) {
+                                            quickDropTarget = (item, item.count)
+                                        } label: {
+                                            Label("全部丢弃（\(item.count)\(item.unit)）", systemImage: "trash.fill")
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -210,6 +268,9 @@ struct PackItemDetailSheet: View {
 
     @State private var batchUseCount: Double = 1
     @State private var confirmDecompose = false
+    @State private var confirmDropSingle = false
+    @State private var showDropMultiSheet = false
+    @State private var confirmUnjinglian = false
 
     var body: some View {
         NavigationStack {
@@ -254,6 +315,18 @@ struct PackItemDetailSheet: View {
                                     ForEach(detail.inlayStones) { stone in
                                         WuxiaActionChip("镶嵌 \(stone.name)", style: .gold) {
                                             store.sendCommand("xiangqian \(item.id) \(stone.cmd)")
+                                        }
+                                    }
+                                }
+
+                                if !detail.commands.isEmpty {
+                                    Divider()
+                                    HStack(spacing: 8) {
+                                        ForEach(detail.commands) { act in
+                                            WuxiaActionChip(act.name, style: .gold) {
+                                                store.sendCommand("packitem \(act.cmd) \(item.id)")
+                                                dismiss()
+                                            }
                                         }
                                     }
                                 }
@@ -310,6 +383,12 @@ struct PackItemDetailSheet: View {
                             WuxiaActionChip("宝石镶嵌", style: .gold) {
                                 store.sendCommand("xiangqian \(item.id)")
                             }
+                            WuxiaActionChip("清除精炼", style: .secondary) {
+                                confirmUnjinglian = true
+                            }
+                            WuxiaActionChip("摘除宝石", style: .secondary) {
+                                store.sendCommand("unxiangqian \(item.id) all"); dismiss()
+                            }
                         }
                         if item.canUse {
                             WuxiaActionChip("使用一次", style: .primary) {
@@ -330,7 +409,7 @@ struct PackItemDetailSheet: View {
                             }
                         }
                         if item.canCombine {
-                            WuxiaActionChip("合成宝石", style: .gold) {
+                            WuxiaActionChip("合成器物", style: .gold) {
                                 store.sendCommand("combine \(item.id)"); dismiss()
                             }
                         }
@@ -346,6 +425,15 @@ struct PackItemDetailSheet: View {
                                     confirmDecompose = true
                                 } else {
                                     store.sendCommand("fenjie \(item.id)"); dismiss()
+                                }
+                            }
+                        }
+                        if !item.isLocked {
+                            WuxiaActionChip("丢弃物品", style: .danger) {
+                                if item.count > 1 {
+                                    showDropMultiSheet = true
+                                } else {
+                                    confirmDropSingle = true
                                 }
                             }
                         }
@@ -369,6 +457,42 @@ struct PackItemDetailSheet: View {
                 }
             } message: {
                 Text("该装备为橙/红高阶神兵，分解后装备将销毁并按星级退还玄晶/元晶。")
+            }
+            .alert("确认清除精炼等级？", isPresented: $confirmUnjinglian) {
+                Button("取消", role: .cancel) {}
+                Button("确认清除", role: .destructive) {
+                    store.sendCommand("unjinglian \(item.id)")
+                    dismiss()
+                }
+            } message: {
+                Text("清除后装备恢复初始星级，并全额退还已投入的玄晶或元晶（需扣除少量银两手续费）。")
+            }
+            .alert("确认丢弃该物品？", isPresented: $confirmDropSingle) {
+                Button("取消", role: .cancel) {}
+                Button("确认丢弃", role: .destructive) {
+                    store.sendCommand("drop 1 \(item.id)")
+                    dismiss()
+                }
+            } message: {
+                Text("即将丢弃 1\(item.unit)「\(item.plainName)」，丢弃后无法找回。")
+            }
+            .confirmationDialog("选择丢弃「\(item.plainName)」的数量", isPresented: $showDropMultiSheet, titleVisibility: .visible) {
+                Button("丢弃 1 \(item.unit)", role: .destructive) {
+                    store.sendCommand("drop 1 \(item.id)")
+                    dismiss()
+                }
+                let sliderCnt = Int(batchUseCount)
+                if sliderCnt > 1 && sliderCnt < item.count {
+                    Button("丢弃 \(sliderCnt) \(item.unit)", role: .destructive) {
+                        store.sendCommand("drop \(sliderCnt) \(item.id)")
+                        dismiss()
+                    }
+                }
+                Button("全部丢弃（共 \(item.count) \(item.unit)）", role: .destructive) {
+                    store.sendCommand("drop \(item.count) \(item.id)")
+                    dismiss()
+                }
+                Button("取消", role: .cancel) {}
             }
         }
     }
