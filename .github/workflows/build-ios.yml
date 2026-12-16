@@ -64,12 +64,11 @@ jobs:
           PY
 
       - name: Install XcodeGen & Generate Xcode Project
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
         run: |
           if ! command -v xcodegen >/dev/null 2>&1; then
-            brew install xcodegen
+            curl -fsSL https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip -o "$RUNNER_TEMP/xcodegen.zip"
+            unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xg"
+            sudo "$RUNNER_TEMP/xg/xcodegen/install.sh"
           fi
           xcodegen generate
 
