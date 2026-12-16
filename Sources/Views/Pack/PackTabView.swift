@@ -1,10 +1,15 @@
 import SwiftUI
 
-/// 「行囊」纯净页：仅包含随身背包与随身仓库（穿戴装备、奇珍商城、拍卖行已拆为独立底部一级分页；NPC 商铺已改为就地弹窗）
+/// 随身背包与随身仓库子视图（内嵌于「人物」合并页的「背包 / 仓库」分段下）
 struct PackTabView: View {
-    @Bindable var store: MudGameStore
+    enum EmbeddedMode {
+        case bagOnly
+        case warehouseOnly
+    }
 
-    @State private var mode: Int = 0 // 0 随身背包, 1 随身仓库
+    @Bindable var store: MudGameStore
+    var embeddedMode: EmbeddedMode = .bagOnly
+
     @State private var bagFilterType: Int = -1
     @State private var selectedItemForSheet: MudPackItem?
     @State private var customForgeTarget: MudPackItem?
@@ -15,61 +20,32 @@ struct PackTabView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("行囊切换", selection: $mode) {
-                    Text("随身背包 (\(store.packItems.count)/\(store.maxPackCapacity))").tag(0)
-                    Text("随身仓库 (\(store.warehouseUsedCount)/\(store.warehouseMaxCount))").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(WuxiaTheme.cardBackground)
-                .onChange(of: mode) { _, newMode in
-                    if newMode == 0 {
-                        store.sendCommand("pack", fromAutomation: true)
-                    } else {
-                        store.sendCommand("store", fromAutomation: true)
+        Group {
+            switch embeddedMode {
+            case .bagOnly:
+                bagSectionView
+            case .warehouseOnly:
+                warehouseSectionView
+            }
+        }
+        .sheet(item: $selectedItemForSheet) { item in
+            PackItemDetailSheet(
+                store: store,
+                item: item,
+                onOpenCustomForge: { target in
+                    selectedItemForSheet = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                        customForgeTarget = target
                     }
                 }
-
-                Divider()
-
-                if mode == 0 {
-                    bagSectionView
-                } else {
-                    warehouseSectionView
-                }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("随身行囊")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text(MudCurrencyFormatter.formatCopper(store.copperMoney))
-                        .font(WuxiaTheme.monoNumberFont)
-                        .foregroundStyle(WuxiaTheme.bronzeGold)
-                }
-            }
-            .sheet(item: $selectedItemForSheet) { item in
-                PackItemDetailSheet(
-                    store: store,
-                    item: item,
-                    onOpenCustomForge: { target in
-                        selectedItemForSheet = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                            customForgeTarget = target
-                        }
-                    }
-                )
-                .presentationDetents([.medium, .large])
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $customForgeTarget) { item in
+            CustomForgeSheet(store: store, item: item)
+                .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-            }
-            .sheet(item: $customForgeTarget) { item in
-                CustomForgeSheet(store: store, item: item)
-                    .presentationDetents([.large])
-                    .presentationDragIndicator(.visible)
-            }
         }
     }
 

@@ -121,16 +121,12 @@ struct MainTabShellView: View {
                     switch store.selectedTab {
                     case .jianghu:
                         JianghuTabView(store: store)
-                    case .pack:
-                        PackTabView(store: store)
-                    case .character:
-                        CharacterTabView(store: store)
+                    case .characterPack:
+                        CharacterPackTabView(store: store)
                     case .martial:
                         MartialTabView(store: store)
-                    case .mall:
-                        MallTabView(store: store)
-                    case .auction:
-                        AuctionTabView(store: store)
+                    case .market:
+                        MarketTabView(store: store)
                     case .courtyard:
                         CourtyardTabView(store: store)
                     }
@@ -212,17 +208,15 @@ struct MainTabShellView: View {
         switch tab {
         case .jianghu:
             break
-        case .pack:
-            store.sendCommand("pack", fromAutomation: true)
-        case .character:
+        case .characterPack:
             store.sendCommand("pack", fromAutomation: true)
             store.sendCommand("score", fromAutomation: true)
             store.sendCommand("score2", fromAutomation: true)
         case .martial:
+            store.sendCommand("score", fromAutomation: true)
             store.sendCommand("cha", fromAutomation: true)
-        case .mall:
+        case .market:
             store.sendCommand("shop", fromAutomation: true)
-        case .auction:
             store.sendCommand("pm list", fromAutomation: true)
         case .courtyard:
             store.sendCommand("tasks", fromAutomation: true)

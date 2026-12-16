@@ -9,26 +9,22 @@ public enum MudSessionStage: Equatable, Sendable {
     case inWorld
 }
 
-/// 底部七栏超薄导航分页（扁平直达，拒绝多层嵌套）
+/// 底部五栏超薄导航分页（人物与背包合一、商城与拍卖合一，NPC 商铺与师父授业就地弹窗）
 public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     case jianghu = 0
-    case pack = 1
-    case character = 2
-    case martial = 3
-    case mall = 4
-    case auction = 5
-    case courtyard = 6
+    case characterPack = 1
+    case martial = 2
+    case market = 3
+    case courtyard = 4
 
     public var id: Int { rawValue }
 
     public var title: String {
         switch self {
         case .jianghu: return "江湖"
-        case .pack: return "行囊"
-        case .character: return "人物"
+        case .characterPack: return "人物"
         case .martial: return "武学"
-        case .mall: return "商城"
-        case .auction: return "拍卖"
+        case .market: return "坊市"
         case .courtyard: return "门庭"
         }
     }
@@ -36,11 +32,9 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     public var sfSymbol: String {
         switch self {
         case .jianghu: return "safari"
-        case .pack: return "shippingbox"
-        case .character: return "person.text.rectangle"
+        case .characterPack: return "person.crop.square"
         case .martial: return "figure.martial.arts"
-        case .mall: return "storefront"
-        case .auction: return "hammer"
+        case .market: return "storefront"
         case .courtyard: return "building.columns"
         }
     }
@@ -119,6 +113,7 @@ public final class MudGameStore {
 
     public var logLines: [MudLogLine] = []
     private var nextLogId: Int = 1
+    private var lastAutoScoreSyncAt: Date = .distantPast
     public var latestContextCommands: [MudCommandButton] = []
     public var forgeConsoleLines: [MudLogLine] = []
 
@@ -500,6 +495,9 @@ public final class MudGameStore {
         let parsed = MudRichText.parse(rawText)
         let cleanPlain = parsed.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
 
+        // 实时捕获战报中的经验与潜能获取（如“你获得了1000点经验，1000点潜能。”）即时刷新顶/底栏潜能数值
+        syncExpAndPotFromLogIfPresent(cleanPlain)
+
         // 连续相同且无交互按钮的提示（如刷屏“这里不允许战斗。”“等级提升了！”）自动折叠计数 ×N
         if commands.isEmpty,
            parsed.inlineCommands.isEmpty,
@@ -776,7 +774,11 @@ public final class MudGameStore {
                     commands: parseCommandButtons(data["commands"])
                 )
             } else {
+                let wasBusy = activityState != nil
                 activityState = nil
+                if wasBusy {
+                    requestThrottledScoreSync(force: true)
+                }
             }
 
         case "die":
@@ -1382,6 +1384,8 @@ public final class MudGameStore {
                     learnedSkills[idx].enabledSkillId = (en.isEmpty || en == "none" || en == "false") ? nil : en
                 }
             }
+            // 学习/练习消耗潜能时节流同步最新潜能余额
+            requestThrottledScoreSync(force: false)
         }
     }
 
@@ -1698,6 +1702,34 @@ public final class MudGameStore {
 
     private func normalizeSkillActionId(_ raw: String) -> String {
         raw.replacingOccurrences(of: "/", with: ".")
+    }
+
+    private func requestThrottledScoreSync(force: Bool) {
+        let now = Date()
+        if force || now.timeIntervalSince(lastAutoScoreSyncAt) >= 4.0 {
+            lastAutoScoreSyncAt = now
+            sendCommand("score", fromAutomation: true)
+        }
+    }
+
+    private func syncExpAndPotFromLogIfPresent(_ plain: String) {
+        guard plain.contains("经验") || plain.contains("潜能") else { return }
+        if plain.contains("获得了") {
+            if let expMatch = plain.range(of: #"(\d+)点经验"#, options: .regularExpression) {
+                let digits = plain[expMatch].prefix(while: { $0.isNumber })
+                if let dExp = Int(digits) {
+                    myScore.exp += dExp
+                }
+            }
+            if let potMatch = plain.range(of: #"(\d+)点潜能"#, options: .regularExpression) {
+                let digits = plain[potMatch].prefix(while: { $0.isNumber })
+                if let dPot = Int(digits) {
+                    myScore.pot += dPot
+                }
+            }
+        } else if plain.contains("潜能不够") || plain.contains("潜能不足") {
+            requestThrottledScoreSync(force: true)
+        }
     }
 
     private func parseSkillEntry(_ val: MudJSONValue) -> MudSkillEntry? {

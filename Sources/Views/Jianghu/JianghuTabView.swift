@@ -537,7 +537,7 @@ struct JianghuTabView: View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottomTrailing) {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
+                    LazyVStack(alignment: .leading, spacing: 4) {
                         ForEach(store.logLines) { line in
                             logRow(line)
                                 .id(line.id)
@@ -595,11 +595,11 @@ struct JianghuTabView: View {
             }
             .padding(.vertical, 3)
         } else {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(line.parsed.attributed)
                         .font(WuxiaTheme.logBodyFont)
-                        .lineSpacing(3)
+                        .lineSpacing(2)
                         .textSelection(.enabled)
 
                     if line.repeatCount > 1 {
@@ -708,6 +708,47 @@ struct JianghuTabView: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+
+            // 潜能 · 经验 · 银两 实时单行状态条（点击可立即刷新）
+            Button {
+                WuxiaHaptics.lightTap()
+                store.sendCommand("score", fromAutomation: true)
+            } label: {
+                HStack(spacing: 10) {
+                    HStack(spacing: 3) {
+                        Text("潜能")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Text("\(store.myScore.pot)")
+                            .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+
+                    Text("·")
+                        .font(.caption2)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+
+                    HStack(spacing: 3) {
+                        Text("经验")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Text("\(store.myScore.exp)")
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(MudCurrencyFormatter.formatCopper(store.copperMoney))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 18)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
             // 气血 / 内力实时双槽 + 命令行开关按钮
             HStack(spacing: 10) {

@@ -181,13 +181,13 @@ public enum WuxiaTheme {
 
     // MARK: - 排版规范（Dynamic Type 自适应 + 宋体武侠标题点缀）
 
-    public static let titleSerifFont: Font = .system(.title3, design: .serif, weight: .bold)
-    public static let largeTitleSerifFont: Font = .system(.title, design: .serif, weight: .bold)
-    public static let sectionSerifFont: Font = .system(.headline, design: .serif, weight: .semibold)
-    public static let logBodyFont: Font = .system(.body, design: .default)
-    public static let subheadlineFont: Font = .system(.subheadline, design: .default, weight: .medium)
-    public static let captionFont: Font = .system(.caption, design: .default) // >= 12pt
-    public static let monoNumberFont: Font = .system(.subheadline, design: .monospaced, weight: .semibold)
+    public static let titleSerifFont: Font = .system(size: 16.5, weight: .bold, design: .serif)
+    public static let largeTitleSerifFont: Font = .system(size: 24, weight: .bold, design: .serif)
+    public static let sectionSerifFont: Font = .system(size: 14.5, weight: .bold, design: .serif)
+    public static let logBodyFont: Font = .system(size: 13.5, weight: .regular, design: .default)
+    public static let subheadlineFont: Font = .system(size: 13.5, weight: .medium, design: .default)
+    public static let captionFont: Font = .system(size: 11.5, weight: .regular, design: .default)
+    public static let monoNumberFont: Font = .system(size: 12.5, weight: .semibold, design: .monospaced)
 
     /// Apple HIG 最小可点击触控尺寸（44×44 pt）
     public static let minTouchTarget: CGFloat = 44

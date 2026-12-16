@@ -37,6 +37,28 @@ struct MartialTabView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
+                // 武学页顶栏常驻显示可用潜能与等级上限
+                HStack {
+                    HStack(spacing: 4) {
+                        Text("可用潜能：")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Text("\(store.myScore.pot)")
+                            .font(WuxiaTheme.monoNumberFont)
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+                    Spacer()
+                    if store.skillLimit > 0 {
+                        Text("武功上限：\(store.skillLimit) 级")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+                .padding(.bottom, 3)
+                .background(WuxiaTheme.cardBackground)
+
                 Picker("武学分区", selection: $activeSubTab) {
                     ForEach(SubTab.allCases, id: \.rawValue) { t in
                         Text(t.title).tag(t)

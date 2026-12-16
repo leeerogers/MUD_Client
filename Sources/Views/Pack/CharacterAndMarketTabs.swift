@@ -1,44 +1,105 @@
 import SwiftUI
 
-// MARK: - 1. 「人物」独立一级分页（11 部位穿戴纸娃娃 + 角色气脉属性 + 江湖称号）
+// MARK: - 1. 「人物」合并页（随身背包 | 11部位穿戴 | 气脉属性与称号 | 随身仓库）
 
-struct CharacterTabView: View {
+struct CharacterPackTabView: View {
     @Bindable var store: MudGameStore
 
-    @State private var subTab: Int = 0 // 0 穿戴装备, 1 气脉属性
+    enum SubSection: Int, CaseIterable {
+        case bag = 0
+        case equipped = 1
+        case score = 2
+        case warehouse = 3
+
+        var title: String {
+            switch self {
+            case .bag: return "背包"
+            case .equipped: return "穿戴"
+            case .score: return "属性"
+            case .warehouse: return "仓库"
+            }
+        }
+    }
+
+    @State private var activeSection: SubSection = .bag
     @State private var showFollowerScore: Bool = false
     @State private var inspectedEqSlot: MudEquippedSlotItem?
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("人物视图", selection: $subTab) {
-                    Text("穿戴装备 (11部位)").tag(0)
-                    Text("气脉属性与称号").tag(1)
+                // 顶部常驻：境界 · 潜能 · 经验 · 银两 一览条
+                HStack(spacing: 10) {
+                    Text(WuxiaTheme.realmName(for: store.realmLevel))
+                        .font(WuxiaTheme.captionFont.weight(.bold))
+                        .foregroundStyle(WuxiaTheme.cinnabarRed)
+
+                    HStack(spacing: 3) {
+                        Text("潜能")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Text("\(store.myScore.pot)")
+                            .font(WuxiaTheme.monoNumberFont)
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+
+                    HStack(spacing: 3) {
+                        Text("负重")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Text("\(store.packItems.count)/\(store.maxPackCapacity)")
+                            .font(WuxiaTheme.monoNumberFont)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Text(MudCurrencyFormatter.formatCopper(store.copperMoney))
+                        .font(WuxiaTheme.monoNumberFont)
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                        .lineLimit(1)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
+                .background(WuxiaTheme.cardBackground)
+
+                Picker("人物与行囊", selection: $activeSection) {
+                    ForEach(SubSection.allCases, id: \.rawValue) { sec in
+                        Text(sec.title).tag(sec)
+                    }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 7)
+                .padding(.bottom, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: subTab) { _, idx in
-                    if idx == 0 {
+                .onChange(of: activeSection) { _, sec in
+                    switch sec {
+                    case .bag, .equipped:
                         store.sendCommand("pack", fromAutomation: true)
-                    } else {
+                    case .score:
                         store.sendCommand("score", fromAutomation: true)
                         store.sendCommand("score2", fromAutomation: true)
+                    case .warehouse:
+                        store.sendCommand("store", fromAutomation: true)
                     }
                 }
 
                 Divider()
 
-                if subTab == 0 {
+                switch activeSection {
+                case .bag:
+                    PackTabView(store: store, embeddedMode: .bagOnly)
+                case .equipped:
                     equippedPaperdollView
-                } else {
+                case .score:
                     characterScoreView
+                case .warehouse:
+                    PackTabView(store: store, embeddedMode: .warehouseOnly)
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle(store.playerName.isEmpty ? "侠客人物" : store.playerName)
+            .navigationTitle(store.playerName.isEmpty ? "侠客行囊" : store.playerName)
             .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $inspectedEqSlot) { eq in
                 EquippedSlotDetailSheet(store: store, equipped: eq)
@@ -50,7 +111,7 @@ struct CharacterTabView: View {
 
     private var equippedPaperdollView: some View {
         ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 HStack(spacing: 8) {
                     ForEach(0..<3, id: \.self) { idx in
                         let names = ["套装壹", "套装贰", "套装叁"]
@@ -63,12 +124,12 @@ struct CharacterTabView: View {
                         }
                     }
                 }
-                .padding(.top, 6)
+                .padding(.top, 4)
 
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9)], spacing: 9) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
                     ForEach(MudEquipSlot.allCases) { slot in
                         let equipped = store.equippedSlots[slot.rawValue]
-                        WuxiaCard(padding: 11) {
+                        WuxiaCard(padding: 10) {
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Label(slot.label, systemImage: slot.sfSymbol)
@@ -107,21 +168,21 @@ struct CharacterTabView: View {
                                     Text("未穿戴")
                                         .font(WuxiaTheme.captionFont)
                                         .foregroundStyle(WuxiaTheme.mutedInk)
-                                        .frame(minHeight: 40)
+                                        .frame(minHeight: 36)
                                 }
                             }
                         }
                     }
                 }
             }
-            .padding(14)
+            .padding(12)
         }
     }
 
     private var characterScoreView: some View {
         let sc = (showFollowerScore ? store.followerScore : nil) ?? store.myScore
         return ScrollView {
-            VStack(spacing: 12) {
+            VStack(spacing: 10) {
                 if store.followerScore != nil {
                     Picker("查看对象", selection: $showFollowerScore) {
                         Text("侠客本体").tag(false)
@@ -130,7 +191,7 @@ struct CharacterTabView: View {
                     .pickerStyle(.segmented)
                 }
 
-                WuxiaCard {
+                WuxiaCard(padding: 12) {
                     VStack(alignment: .leading, spacing: 8) {
                         HStack {
                             SealStatusBadge(String(sc.name.isEmpty ? "侠" : sc.name.prefix(1)))
@@ -152,9 +213,9 @@ struct CharacterTabView: View {
 
                         Divider()
 
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
-                            kvCell("武道经验", "\(sc.exp)")
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             kvCell("可用潜能", "\(sc.pot)")
+                            kvCell("武道经验", "\(sc.exp)")
                             kvCell("内力极限", "\(sc.limitMp)")
                             kvCell("门派功绩", "\(sc.gongji)")
                             kvCell("臂力", "\(sc.str) (+\(sc.strAdd))")
@@ -165,11 +226,11 @@ struct CharacterTabView: View {
                     }
                 }
 
-                WuxiaCard {
+                WuxiaCard(padding: 12) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("实战攻防与修炼效率")
                             .font(WuxiaTheme.sectionSerifFont)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
                             kvCell("攻击", "\(sc.gj)")
                             kvCell("防御", "\(sc.fy)")
                             kvCell("命中", "\(sc.mz)")
@@ -187,8 +248,8 @@ struct CharacterTabView: View {
                 }
 
                 if !sc.titles.isEmpty {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 8) {
+                    WuxiaCard(padding: 12) {
+                        VStack(alignment: .leading, spacing: 7) {
                             Text("江湖称号")
                                 .font(WuxiaTheme.sectionSerifFont)
                             ForEach(Array(sc.titles.enumerated()), id: \.offset) { idx, t in
@@ -210,7 +271,7 @@ struct CharacterTabView: View {
                     }
                 }
             }
-            .padding(14)
+            .padding(12)
         }
     }
 
@@ -226,9 +287,9 @@ struct CharacterTabView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
         }
-        .padding(.horizontal, 9)
+        .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
+        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
@@ -252,7 +313,7 @@ struct EquippedSlotDetailSheet: View {
                                 Divider()
                                 Text(MudRichText.parse(detail.rawDesc).attributed)
                                     .font(WuxiaTheme.logBodyFont)
-                                    .lineSpacing(3)
+                                    .lineSpacing(2)
                             } else {
                                 ProgressView("正在读取穿戴神兵属性…")
                                     .font(WuxiaTheme.captionFont)
@@ -285,91 +346,48 @@ struct EquippedSlotDetailSheet: View {
     }
 }
 
-// MARK: - 2. 「商城」独立一级分页 (`dialog: "shop"`)
+// MARK: - 2. 「坊市」合并页（奇珍商城 + 全服拍卖行）
 
-struct MallTabView: View {
+struct MarketTabView: View {
     @Bindable var store: MudGameStore
+
+    @State private var marketMode: Int = 0 // 0 奇珍商城, 1 全服拍卖行
     @State private var mallSubTab: Int = 0
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                HStack {
-                    Text("元宝：\(store.mallYuanbao)")
-                        .font(WuxiaTheme.captionFont.weight(.bold))
-                        .foregroundStyle(WuxiaTheme.cinnabarRed)
-                    Text("· 银两：\(MudCurrencyFormatter.formatCopper(store.mallCopper))")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.bronzeGold)
-                    Spacer()
-                    Button("元宝换金") {
-                        store.sendCommand("transmoney")
-                    }
-                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                    .foregroundStyle(WuxiaTheme.cinnabarRed)
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-                .background(WuxiaTheme.cardBackground)
-
-                Picker("商城分页", selection: $mallSubTab) {
-                    Text("金币坊").tag(0)
-                    Text("元宝阁").tag(1)
-                    Text("奇珍兑").tag(2)
+                Picker("坊市切换", selection: $marketMode) {
+                    Text("奇珍商城").tag(0)
+                    Text("全服拍卖行").tag(1)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
-                .padding(.bottom, 8)
+                .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
+                .onChange(of: marketMode) { _, mode in
+                    if mode == 0 {
+                        store.sendCommand("shop", fromAutomation: true)
+                    } else {
+                        store.sendCommand("pm list", fromAutomation: true)
+                    }
+                }
 
                 Divider()
 
-                let currentList = (mallSubTab < store.mallTabs.count) ? store.mallTabs[mallSubTab] : []
-                ScrollView {
-                    LazyVStack(spacing: 8) {
-                        if currentList.isEmpty {
-                            Text("正在加载商城奇珍…")
-                                .font(WuxiaTheme.subheadlineFont)
-                                .foregroundStyle(WuxiaTheme.mutedInk)
-                                .padding(.top, 48)
-                        } else {
-                            ForEach(currentList) { entry in
-                                WuxiaCard(padding: 11) {
-                                    HStack {
-                                        GradeTagBadge(grade: entry.grade)
-                                        VStack(alignment: .leading, spacing: 2) {
-                                            Text(MudRichText.parse(entry.rawName).attributed)
-                                                .font(WuxiaTheme.subheadlineFont)
-                                            if !entry.rawDesc.isEmpty {
-                                                Text(MudRichText.stripAllTags(entry.rawDesc))
-                                                    .font(.caption2)
-                                                    .foregroundStyle(WuxiaTheme.secondaryInk)
-                                                    .lineLimit(2)
-                                            }
-                                            Text(mallSubTab == 0 ? MudCurrencyFormatter.formatCopper(entry.price) : "\(entry.price) 元宝")
-                                                .font(.caption2.weight(.bold))
-                                                .foregroundStyle(WuxiaTheme.bronzeGold)
-                                        }
-                                        Spacer()
-                                        WuxiaActionChip("兑换", style: .primary) {
-                                            store.sendCommand("shop \(entry.id) 1")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .padding(14)
+                if marketMode == 0 {
+                    mallContentView
+                } else {
+                    auctionContentView
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("奇珍商城")
+            .navigationTitle("江湖坊市")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        store.sendCommand("shop")
+                        store.sendCommand(marketMode == 0 ? "shop" : "pm list")
                     } label: {
                         Image(systemName: "arrow.clockwise")
                     }
@@ -377,96 +395,143 @@ struct MallTabView: View {
             }
         }
     }
-}
 
-// MARK: - 3. 「拍卖」独立一级分页 (`dialog: "pm"`)
-
-struct AuctionTabView: View {
-    @Bindable var store: MudGameStore
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                HStack {
-                    Text("持有银两：\(MudCurrencyFormatter.formatCopper(store.copperMoney))")
-                        .font(WuxiaTheme.captionFont.weight(.semibold))
-                        .foregroundStyle(WuxiaTheme.bronzeGold)
-                    Spacer()
-                    Text("最后3分钟竞价自动顺延")
-                        .font(.caption2)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
+    private var mallContentView: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("元宝：\(store.mallYuanbao)")
+                    .font(WuxiaTheme.captionFont.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                Text("· 银两：\(MudCurrencyFormatter.formatCopper(store.mallCopper))")
+                    .font(WuxiaTheme.captionFont)
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                Spacer()
+                Button("元宝换金") {
+                    store.sendCommand("transmoney")
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
-                .background(WuxiaTheme.cardBackground)
+                .font(WuxiaTheme.captionFont.weight(.semibold))
+                .foregroundStyle(WuxiaTheme.cinnabarRed)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
 
-                Divider()
+            Picker("商城分类", selection: $mallSubTab) {
+                Text("金币坊").tag(0)
+                Text("元宝阁").tag(1)
+                Text("奇珍兑").tag(2)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 14)
+            .padding(.bottom, 7)
 
-                TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
-                    ScrollView {
-                        LazyVStack(spacing: 10) {
-                            if store.auctionItems.isEmpty {
-                                Text("当前拍卖行暂无在拍珍品")
-                                    .font(WuxiaTheme.subheadlineFont)
-                                    .foregroundStyle(WuxiaTheme.mutedInk)
-                                    .padding(.top, 48)
-                            } else {
-                                ForEach(store.auctionItems) { lot in
-                                    let rem = lot.remainingSeconds(at: timeline.date)
-                                    WuxiaCard {
-                                        VStack(alignment: .leading, spacing: 8) {
-                                            HStack {
-                                                Text(MudRichText.parse(lot.rawName).attributed)
-                                                    .font(WuxiaTheme.sectionSerifFont)
-                                                Spacer()
-                                                Text(rem > 0 ? String(format: "%02d:%02d", rem / 60, rem % 60) : "即将结算")
-                                                    .font(WuxiaTheme.monoNumberFont)
-                                                    .foregroundStyle(rem < 60 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+            let currentList = (mallSubTab < store.mallTabs.count) ? store.mallTabs[mallSubTab] : []
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if currentList.isEmpty {
+                        Text("正在加载商城奇珍…")
+                            .font(WuxiaTheme.subheadlineFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .padding(.top, 44)
+                    } else {
+                        ForEach(currentList) { entry in
+                            WuxiaCard(padding: 10) {
+                                HStack {
+                                    GradeTagBadge(grade: entry.grade)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MudRichText.parse(entry.rawName).attributed)
+                                            .font(WuxiaTheme.subheadlineFont)
+                                        if !entry.rawDesc.isEmpty {
+                                            Text(MudRichText.stripAllTags(entry.rawDesc))
+                                                .font(.caption2)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                                .lineLimit(2)
+                                        }
+                                        Text(mallSubTab == 0 ? MudCurrencyFormatter.formatCopper(entry.price) : "\(entry.price) 元宝")
+                                            .font(.caption2.weight(.bold))
+                                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    }
+                                    Spacer()
+                                    WuxiaActionChip("兑换", style: .primary) {
+                                        store.sendCommand("shop \(entry.id) 1")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+            }
+        }
+    }
+
+    private var auctionContentView: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("银两：\(MudCurrencyFormatter.formatCopper(store.copperMoney))")
+                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                Spacer()
+                Text("最后3分钟竞价自动顺延")
+                    .font(.caption2)
+                    .foregroundStyle(WuxiaTheme.mutedInk)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 7)
+
+            TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+                ScrollView {
+                    LazyVStack(spacing: 9) {
+                        if store.auctionItems.isEmpty {
+                            Text("当前拍卖行暂无在拍珍品")
+                                .font(WuxiaTheme.subheadlineFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .padding(.top, 44)
+                        } else {
+                            ForEach(store.auctionItems) { lot in
+                                let rem = lot.remainingSeconds(at: timeline.date)
+                                WuxiaCard(padding: 11) {
+                                    VStack(alignment: .leading, spacing: 7) {
+                                        HStack {
+                                            Text(MudRichText.parse(lot.rawName).attributed)
+                                                .font(WuxiaTheme.sectionSerifFont)
+                                            Spacer()
+                                            Text(rem > 0 ? String(format: "%02d:%02d", rem / 60, rem % 60) : "即将结算")
+                                                .font(WuxiaTheme.monoNumberFont)
+                                                .foregroundStyle(rem < 60 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                                        }
+
+                                        HStack {
+                                            Text("当前价：\(MudCurrencyFormatter.formatCopper(lot.currentPriceCopper))")
+                                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                            Spacer()
+                                            Text("领先：\(lot.currentBidder ?? "暂无出价")")
+                                                .font(WuxiaTheme.captionFont)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        }
+
+                                        HStack(spacing: 6) {
+                                            WuxiaActionChip("察看", style: .secondary) {
+                                                store.sendCommand("pm show \(lot.id)")
                                             }
-
-                                            HStack {
-                                                Text("当前价：\(MudCurrencyFormatter.formatCopper(lot.currentPriceCopper))")
-                                                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                                                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                                                Spacer()
-                                                Text("领先：\(lot.currentBidder ?? "暂无出价")")
-                                                    .font(WuxiaTheme.captionFont)
-                                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            WuxiaActionChip("+10%", style: .gold) {
+                                                store.sendCommand("pm add \(lot.id) 10")
                                             }
-
-                                            HStack(spacing: 7) {
-                                                WuxiaActionChip("察看", style: .secondary) {
-                                                    store.sendCommand("pm show \(lot.id)")
-                                                }
-                                                WuxiaActionChip("+10%", style: .gold) {
-                                                    store.sendCommand("pm add \(lot.id) 10")
-                                                }
-                                                WuxiaActionChip("+50%", style: .gold) {
-                                                    store.sendCommand("pm add \(lot.id) 50")
-                                                }
-                                                WuxiaActionChip("+100%", style: .primary) {
-                                                    store.sendCommand("pm add \(lot.id) 100")
-                                                }
+                                            WuxiaActionChip("+50%", style: .gold) {
+                                                store.sendCommand("pm add \(lot.id) 50")
+                                            }
+                                            WuxiaActionChip("+100%", style: .primary) {
+                                                store.sendCommand("pm add \(lot.id) 100")
                                             }
                                         }
                                     }
                                 }
                             }
                         }
-                        .padding(14)
                     }
-                }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("全服拍卖行")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.sendCommand("pm list")
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
                 }
             }
         }
