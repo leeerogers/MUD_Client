@@ -109,51 +109,124 @@ struct RootView: View {
     }
 }
 
-/// 四栏原生底部标签栏（严格遵循 Apple HIG：4 栏纯导航、系统原生半透明/Liquid Glass 材质、带未读红点角标）
+/// 七栏超薄扁平底导壳层（替代臃肿的原生 83pt UITabBar，大幅压低底栏高度，并将人物/商城/拍卖拆分为独立一级分页，NPC 商铺与师父授业均就地弹窗）
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
 
     var body: some View {
-        TabView(selection: $store.selectedTab) {
-            JianghuTabView(store: store)
-                .tabItem {
-                    Label(MudMainTab.jianghu.title, systemImage: MudMainTab.jianghu.sfSymbol)
+        GeometryReader { geo in
+            let bottomSafe = geo.safeAreaInsets.bottom
+            VStack(spacing: 0) {
+                Group {
+                    switch store.selectedTab {
+                    case .jianghu:
+                        JianghuTabView(store: store)
+                    case .pack:
+                        PackTabView(store: store)
+                    case .character:
+                        CharacterTabView(store: store)
+                    case .martial:
+                        MartialTabView(store: store)
+                    case .mall:
+                        MallTabView(store: store)
+                    case .auction:
+                        AuctionTabView(store: store)
+                    case .courtyard:
+                        CourtyardTabView(store: store)
+                    }
                 }
-                .tag(MudMainTab.jianghu)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            PackTabView(store: store)
-                .tabItem {
-                    Label(MudMainTab.pack.title, systemImage: MudMainTab.pack.sfSymbol)
-                }
-                .tag(MudMainTab.pack)
-
-            MartialTabView(store: store)
-                .tabItem {
-                    Label(MudMainTab.martial.title, systemImage: MudMainTab.martial.sfSymbol)
-                }
-                .tag(MudMainTab.martial)
-
-            CourtyardTabView(store: store)
-                .tabItem {
-                    Label(MudMainTab.courtyard.title, systemImage: MudMainTab.courtyard.sfSymbol)
-                }
-                .badge(store.unreadMailCount + (store.hasUnreadEventBadge ? 1 : 0))
-                .tag(MudMainTab.courtyard)
-        }
-        .tint(WuxiaTheme.cinnabarRed)
-        .onChange(of: store.selectedTab) { _, newTab in
-            switch newTab {
-            case .jianghu:
-                break
-            case .pack:
-                store.sendCommand("pack", fromAutomation: true)
-            case .martial:
-                store.sendCommand("score", fromAutomation: true)
-                store.sendCommand("cha", fromAutomation: true)
-            case .courtyard:
-                store.sendCommand("tasks", fromAutomation: true)
-                store.sendCommand("message", fromAutomation: true)
+                slimBottomDockBar(bottomSafeInset: bottomSafe)
             }
+            .ignoresSafeArea(.container, edges: .bottom)
+            .ignoresSafeArea(.keyboard, edges: .bottom)
+        }
+        // NPC 商铺与师父授业在当前所处页面直接弹出抽屉，绝不强制切去行囊或武学页
+        .sheet(isPresented: $store.isShowingVendorSheet) {
+            VendorShopSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $store.isShowingMasterSheet) {
+            MasterTeachingSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    private func slimBottomDockBar(bottomSafeInset: CGFloat) -> some View {
+        let badgeCount = store.unreadMailCount + (store.hasUnreadEventBadge ? 1 : 0)
+        // 紧贴底部安全区（比系统默认 TabBar 矮约 28pt，同时避开 Home Indicator 手势条）
+        let compactBottomPad = bottomSafeInset > 0 ? max(10, bottomSafeInset - 16) : 6
+
+        return VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 0) {
+                ForEach(MudMainTab.allCases) { tab in
+                    let isSelected = store.selectedTab == tab
+                    Button {
+                        guard store.selectedTab != tab else { return }
+                        WuxiaHaptics.lightTap()
+                        store.selectedTab = tab
+                        triggerTabRefresh(for: tab)
+                    } label: {
+                        VStack(spacing: 2) {
+                            ZStack(alignment: .topTrailing) {
+                                Image(systemName: tab.sfSymbol)
+                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
+                                    .frame(height: 16)
+
+                                if tab == .courtyard && badgeCount > 0 {
+                                    Circle()
+                                        .fill(WuxiaTheme.cinnabarRed)
+                                        .frame(width: 7, height: 7)
+                                        .offset(x: 5, y: -2)
+                                }
+                            }
+
+                            Text(tab.title)
+                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isSelected ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(isSelected ? WuxiaTheme.cinnabarRed.opacity(0.11) : Color.clear)
+                                .padding(.horizontal, 3)
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 4)
+            .padding(.bottom, compactBottomPad)
+            .background(WuxiaTheme.cardBackground)
+        }
+    }
+
+    private func triggerTabRefresh(for tab: MudMainTab) {
+        switch tab {
+        case .jianghu:
+            break
+        case .pack:
+            store.sendCommand("pack", fromAutomation: true)
+        case .character:
+            store.sendCommand("pack", fromAutomation: true)
+            store.sendCommand("score", fromAutomation: true)
+            store.sendCommand("score2", fromAutomation: true)
+        case .martial:
+            store.sendCommand("cha", fromAutomation: true)
+        case .mall:
+            store.sendCommand("shop", fromAutomation: true)
+        case .auction:
+            store.sendCommand("pm list", fromAutomation: true)
+        case .courtyard:
+            store.sendCommand("tasks", fromAutomation: true)
+            store.sendCommand("message", fromAutomation: true)
         }
     }
 }

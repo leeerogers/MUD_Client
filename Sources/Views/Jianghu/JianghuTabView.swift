@@ -637,7 +637,7 @@ struct JianghuTabView: View {
     // MARK: - 7. 底部紧凑单行绝招栏、气血内力槽与手动指令框
 
     private var bottomThumbCombatDock: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 4) {
             Divider()
 
             // 激活 Buff / Debuff 状态条（锁定单行高度）
@@ -725,10 +725,10 @@ struct JianghuTabView: View {
                     }
                 } label: {
                     Image(systemName: isShowingCommandInput ? "keyboard.chevron.compact.down" : "terminal")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                         .foregroundStyle(WuxiaTheme.primaryInk)
-                        .frame(width: 40, height: 40)
-                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                        .frame(width: 34, height: 26)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("手动输入 MUD 指令")
@@ -753,7 +753,7 @@ struct JianghuTabView: View {
                 .padding(.horizontal, 12)
             }
         }
-        .padding(.bottom, 6)
+        .padding(.bottom, 4)
         .background(WuxiaTheme.cardBackground)
     }
 

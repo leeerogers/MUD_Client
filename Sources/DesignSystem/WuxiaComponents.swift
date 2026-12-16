@@ -91,8 +91,8 @@ public struct WuxiaActionChip: View {
                     .font(WuxiaTheme.subheadlineFont)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .frame(minWidth: WuxiaTheme.minTouchTarget, minHeight: 38, maxHeight: 40)
+            .padding(.horizontal, 11)
+            .frame(minWidth: WuxiaTheme.minTouchTarget, minHeight: 34, maxHeight: 36)
             .foregroundStyle(foregroundColor)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -169,18 +169,18 @@ public struct VitalsDualBar: View {
                 barTrack(ratio: mpRatio, fill: isMpOvercharged ? WuxiaTheme.bronzeGold : WuxiaTheme.qiAzure, height: 4)
             }
         } else {
-            HStack(spacing: 12) {
-                vitalColumn(
-                    label: "气血",
+            HStack(spacing: 8) {
+                inlineVitalGauge(
+                    prefix: "血",
                     valueText: "\(hp)/\(maxHp)",
                     ratio: hpRatio,
-                    fill: hpRatio < 0.3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
+                    tint: hpRatio < 0.3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
                 )
-                vitalColumn(
-                    label: isMpOvercharged ? "内力+" : "内力",
+                inlineVitalGauge(
+                    prefix: isMpOvercharged ? "内+" : "内",
                     valueText: "\(mp)/\(maxMp)",
                     ratio: mpRatio,
-                    fill: isMpOvercharged ? WuxiaTheme.bronzeGold : WuxiaTheme.qiAzure
+                    tint: isMpOvercharged ? WuxiaTheme.bronzeGold : WuxiaTheme.qiAzure
                 )
             }
             .accessibilityElement(children: .combine)
@@ -188,21 +188,36 @@ public struct VitalsDualBar: View {
         }
     }
 
-    private func vitalColumn(label: String, valueText: String, ratio: CGFloat, fill: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(label)
-                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                    .foregroundStyle(WuxiaTheme.secondaryInk)
-                Spacer(minLength: 4)
-                Text(valueText)
-                    .font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(WuxiaTheme.primaryInk)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+    private func inlineVitalGauge(prefix: String, valueText: String, ratio: CGFloat, tint: Color) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(WuxiaTheme.elevatedSlotBackground)
+
+                Capsule()
+                    .fill(tint.opacity(0.32))
+                    .frame(width: max(0, proxy.size.width * ratio))
+                    .animation(.easeOut(duration: 0.2), value: ratio)
+
+                HStack(spacing: 4) {
+                    Text(prefix)
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(tint)
+                    Spacer(minLength: 2)
+                    Text(valueText)
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 8)
             }
-            barTrack(ratio: ratio, fill: fill, height: 7)
+            .overlay(
+                Capsule()
+                    .strokeBorder(tint.opacity(0.42), lineWidth: 0.9)
+            )
         }
+        .frame(height: 22)
     }
 
     private func barTrack(ratio: CGFloat, fill: Color, height: CGFloat) -> some View {
@@ -280,8 +295,8 @@ public struct CircularCooldownSkillButton: View {
                         .foregroundStyle(WuxiaTheme.cinnabarRed)
                 }
             }
-            .padding(.horizontal, 12)
-            .frame(minWidth: 72, minHeight: 40, maxHeight: 40)
+            .padding(.horizontal, 11)
+            .frame(minWidth: 66, minHeight: 34, maxHeight: 34)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(isItem ? WuxiaTheme.elevatedSlotBackground : WuxiaTheme.cardBackground)

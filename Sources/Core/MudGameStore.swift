@@ -9,12 +9,15 @@ public enum MudSessionStage: Equatable, Sendable {
     case inWorld
 }
 
-/// 底部四大原生导航分页
+/// 底部七栏超薄导航分页（扁平直达，拒绝多层嵌套）
 public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     case jianghu = 0
     case pack = 1
-    case martial = 2
-    case courtyard = 3
+    case character = 2
+    case martial = 3
+    case mall = 4
+    case auction = 5
+    case courtyard = 6
 
     public var id: Int { rawValue }
 
@@ -22,16 +25,22 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         switch self {
         case .jianghu: return "江湖"
         case .pack: return "行囊"
+        case .character: return "人物"
         case .martial: return "武学"
+        case .mall: return "商城"
+        case .auction: return "拍卖"
         case .courtyard: return "门庭"
         }
     }
 
     public var sfSymbol: String {
         switch self {
-        case .jianghu: return "sparkles.rectangle.stack"
+        case .jianghu: return "safari"
         case .pack: return "shippingbox"
+        case .character: return "person.text.rectangle"
         case .martial: return "figure.martial.arts"
+        case .mall: return "storefront"
+        case .auction: return "hammer"
         case .courtyard: return "building.columns"
         }
     }
@@ -142,6 +151,7 @@ public final class MudGameStore {
     public var vendorSellerId: String?
     public var vendorItems: [MudVendorEntry] = []
     public var vendorCurrencyHint: String?
+    public var isShowingVendorSheet: Bool = false
 
     public var warehouseItems: [MudPackItem] = []
     public var warehouseUsedCount: Int = 0
@@ -168,6 +178,7 @@ public final class MudGameStore {
     public var activeMasterId: String?
     public var activeFollowerSkillOwnerId: String?
     public var masterSkills: [MudSkillEntry] = []
+    public var isShowingMasterSheet: Bool = false
 
     // MARK: - 历练、活动、信箱、社交、江湖快行、排行
 
@@ -1153,7 +1164,8 @@ public final class MudGameStore {
                     price: cols.count > 5 ? cols[5].intValue : 0
                 )
             }
-            selectedTab = .pack
+            activeEntitySheet = nil
+            isShowingVendorSheet = true
         } else if let storeArr = data["stores"].array {
             warehouseItems = storeArr.compactMap { $0.array }.compactMap(MudPackItem.fromTuple)
             if let sum = data["sum"].int { warehouseUsedCount = sum }
@@ -1340,7 +1352,8 @@ public final class MudGameStore {
             if let arr = data["items"].array {
                 masterSkills = arr.compactMap(parseSkillEntry)
             }
-            selectedTab = .martial
+            activeEntitySheet = nil
+            isShowingMasterSheet = true
             return
         }
 
@@ -1718,5 +1731,7 @@ public final class MudGameStore {
         packItems = []
         equippedSlots = [:]
         inspectedPackItem = nil
+        isShowingVendorSheet = false
+        isShowingMasterSheet = false
     }
 }

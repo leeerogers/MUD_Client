@@ -1,25 +1,24 @@
 import SwiftUI
 
-/// 「武学」总览页：角色气脉属性 (`score`/`score2`/`title`) | 武学激发与闭关练习 (`skills`) | 书架研读与师承请教 (`sbook`/`master`)
+/// 「武学」纯净页：十路激发配招 | 全部已学武学练习 | 随身书架秘籍（气脉属性已独立至「人物」页，师父请教已改为就地弹窗）
 struct MartialTabView: View {
     @Bindable var store: MudGameStore
 
     enum SubTab: Int, CaseIterable {
-        case score = 0
-        case skills = 1
-        case booksAndMaster = 2
+        case enableSlots = 0
+        case allSkills = 1
+        case bookshelf = 2
 
         var title: String {
             switch self {
-            case .score: return "属性"
-            case .skills: return "武学"
-            case .booksAndMaster: return "授业"
+            case .enableSlots: return "激发配招"
+            case .allSkills: return "已学武功"
+            case .bookshelf: return "随身书架"
             }
         }
     }
 
-    @State private var activeSubTab: SubTab = .score
-    @State private var showFollowerScore: Bool = false
+    @State private var activeSubTab: SubTab = .enableSlots
     @State private var skillPendingAbandon: MudSkillEntry?
 
     private static let baseSlotLabels: [(id: String, name: String)] = [
@@ -45,16 +44,13 @@ struct MartialTabView: View {
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
                 .onChange(of: activeSubTab) { _, tab in
                     switch tab {
-                    case .score:
-                        store.sendCommand("score", fromAutomation: true)
-                        store.sendCommand("score2", fromAutomation: true)
-                    case .skills:
+                    case .enableSlots, .allSkills:
                         store.sendCommand("cha", fromAutomation: true)
-                    case .booksAndMaster:
+                    case .bookshelf:
                         store.sendCommand("sbook", fromAutomation: true)
                     }
                 }
@@ -62,16 +58,16 @@ struct MartialTabView: View {
                 Divider()
 
                 switch activeSubTab {
-                case .score:
-                    characterScoreView
-                case .skills:
-                    skillsOverviewView
-                case .booksAndMaster:
-                    booksAndMasterView
+                case .enableSlots:
+                    enableSlotsView
+                case .allSkills:
+                    allLearnedSkillsView
+                case .bookshelf:
+                    bookshelfView
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("武道修行")
+            .navigationTitle("武道绝学")
             .navigationBarTitleDisplayMode(.inline)
             .alert("确认遗忘该门武学？", isPresented: Binding(
                 get: { skillPendingAbandon != nil },
@@ -90,132 +86,14 @@ struct MartialTabView: View {
         }
     }
 
-    // MARK: - 1. 角色属性面板 (`score` + `score2` + `titles`)
+    // MARK: - 1. 十路激发槽位与 3 套武学预设
 
-    private var characterScoreView: some View {
-        let sc = (showFollowerScore ? store.followerScore : nil) ?? store.myScore
-        return ScrollView {
-            VStack(spacing: 14) {
-                if store.followerScore != nil {
-                    Picker("查看对象", selection: $showFollowerScore) {
-                        Text("侠客本体").tag(false)
-                        Text("随从面板").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            SealStatusBadge(String(sc.name.isEmpty ? "侠" : sc.name.prefix(1)))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(sc.name.isEmpty ? store.playerName : sc.name)
-                                    .font(WuxiaTheme.titleSerifFont)
-                                    .foregroundStyle(WuxiaTheme.primaryInk)
-                                Text("\(WuxiaTheme.realmName(for: sc.level)) · \(sc.family) · 师承 \(sc.master)")
-                                    .font(WuxiaTheme.captionFont)
-                                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                            }
-                            Spacer()
-                            WuxiaActionChip("刷新", style: .secondary) {
-                                store.sendCommand("score")
-                                store.sendCommand("score2")
-                                store.sendCommand("score title")
-                            }
-                        }
-
-                        Divider()
-
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            kvCell("武道经验", "\(sc.exp)")
-                            kvCell("可用潜能", "\(sc.pot)")
-                            kvCell("内力极限", "\(sc.limitMp)")
-                            kvCell("门派功绩", "\(sc.gongji)")
-                            kvCell("先天/后天臂力", "\(sc.str) (+\(sc.strAdd))")
-                            kvCell("先天/后天根骨", "\(sc.con) (+\(sc.conAdd))")
-                            kvCell("先天/后天身法", "\(sc.dex) (+\(sc.dexAdd))")
-                            kvCell("先天/后天悟性", "\(sc.intStat) (+\(sc.intAdd))")
-                        }
-                    }
-                }
-
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("实战攻防与修炼加成")
-                            .font(WuxiaTheme.sectionSerifFont)
-                            .foregroundStyle(WuxiaTheme.primaryInk)
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
-                            kvCell("攻击力", "\(sc.gj)")
-                            kvCell("防御力", "\(sc.fy)")
-                            kvCell("命中值", "\(sc.mz)")
-                            kvCell("躲闪值", "\(sc.ds)")
-                            kvCell("招架值", "\(sc.zj)")
-                            kvCell("暴击率", sc.bj)
-                            kvCell("最终增伤", sc.addSh)
-                            kvCell("忽视防御", sc.diffFy)
-                            kvCell("伤害减免", sc.diffSh)
-                            kvCell("冷却缩减", sc.distime)
-                            kvCell("打坐效率", sc.dazuoPer)
-                            kvCell("学习/练习", "\(sc.studyPer) / \(sc.lianxiPer)")
-                        }
-                    }
-                }
-
-                if !sc.titles.isEmpty {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("江湖称号")
-                                .font(WuxiaTheme.sectionSerifFont)
-                                .foregroundStyle(WuxiaTheme.primaryInk)
-                            ForEach(Array(sc.titles.enumerated()), id: \.offset) { idx, t in
-                                HStack {
-                                    Text(t.title)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                        .foregroundStyle(t.isActive ? WuxiaTheme.cinnabarRed : WuxiaTheme.primaryInk)
-                                    Spacer()
-                                    WuxiaActionChip(t.isActive ? "佩戴中" : "佩戴", style: t.isActive ? .gold : .secondary) {
-                                        store.sendCommand("title \(idx)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    WuxiaActionChip("加载江湖称号库", systemImage: "rosette", style: .gold) {
-                        store.sendCommand("score title")
-                    }
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    private func kvCell(_ k: String, _ v: String) -> some View {
-        HStack {
-            Text(k)
-                .font(.caption2)
-                .foregroundStyle(WuxiaTheme.secondaryInk)
-            Spacer()
-            Text(v)
-                .font(WuxiaTheme.monoNumberFont)
-                .foregroundStyle(WuxiaTheme.primaryInk)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    // MARK: - 2. 武学总纲、激发配招与闭关练习 (`dialog: "skills"`)
-
-    private var skillsOverviewView: some View {
+    private var enableSlotsView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // 3 套武学预设一键切换 (`skgroup 0..2`)
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     ForEach(0..<3, id: \.self) { idx in
-                        let names = ["武学壹", "武学贰", "武学叁"]
+                        let names = ["预设壹", "预设贰", "预设叁"]
                         WuxiaActionChip(
                             names[idx],
                             systemImage: store.activeSkillGroup == idx ? "checkmark.seal.fill" : nil,
@@ -232,13 +110,8 @@ struct MartialTabView: View {
                     }
                 }
 
-                // 激发槽位矩阵（点击立刻切换激发武功）
                 WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("十路基础激发槽位")
-                            .font(WuxiaTheme.sectionSerifFont)
-                            .foregroundStyle(WuxiaTheme.primaryInk)
-
+                    VStack(alignment: .leading, spacing: 9) {
                         ForEach(0..<Self.baseSlotLabels.count, id: \.self) { sIdx in
                             let slot = Self.baseSlotLabels[sIdx]
                             let baseSkill = store.learnedSkills.first(where: { $0.id == slot.id })
@@ -270,18 +143,28 @@ struct MartialTabView: View {
                                         Label("配招", systemImage: "slider.horizontal.3")
                                             .font(WuxiaTheme.captionFont.weight(.semibold))
                                             .foregroundStyle(WuxiaTheme.bronzeGold)
-                                            .padding(.horizontal, 12)
-                                            .frame(minHeight: 44)
-                                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                                            .padding(.horizontal, 11)
+                                            .frame(minHeight: 38)
+                                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 9))
                                     }
                                 }
                             }
-                            Divider()
+                            if sIdx < Self.baseSlotLabels.count - 1 {
+                                Divider()
+                            }
                         }
                     }
                 }
+            }
+            .padding(14)
+        }
+    }
 
-                // 武功详情卡片（点击 `checkskill` 时展示）
+    // MARK: - 2. 全部已学武学与闭关练习
+
+    private var allLearnedSkillsView: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 9) {
                 if let info = store.inspectedSkillDesc {
                     WuxiaCard {
                         VStack(alignment: .leading, spacing: 6) {
@@ -298,14 +181,9 @@ struct MartialTabView: View {
                     }
                 }
 
-                // 全部已学进阶武功
-                Text("已习得全部武学 (\(store.learnedSkills.count))")
-                    .font(WuxiaTheme.sectionSerifFont)
-                    .foregroundStyle(WuxiaTheme.primaryInk)
-
                 ForEach(store.learnedSkills) { sk in
-                    WuxiaCard(padding: 12) {
-                        VStack(alignment: .leading, spacing: 8) {
+                    WuxiaCard(padding: 11) {
+                        VStack(alignment: .leading, spacing: 7) {
                             HStack {
                                 GradeTagBadge(grade: sk.grade)
                                 Text(MudRichText.parse(sk.rawName).attributed)
@@ -335,7 +213,7 @@ struct MartialTabView: View {
                                     Text("遗忘")
                                         .font(WuxiaTheme.captionFont)
                                         .foregroundStyle(WuxiaTheme.cinnabarRed)
-                                        .frame(minWidth: 44, minHeight: 44)
+                                        .frame(minWidth: 44, minHeight: 38)
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -347,71 +225,35 @@ struct MartialTabView: View {
         }
     }
 
-    // MARK: - 3. 藏书阁秘籍研读与师父授业 (`sbook` & `master`)
+    // MARK: - 3. 随身书架
 
-    private var booksAndMasterView: some View {
+    private var bookshelfView: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if !store.masterSkills.isEmpty {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(store.masterOrFollowerTitle.isEmpty ? "师承授业" : store.masterOrFollowerTitle)
-                                .font(WuxiaTheme.sectionSerifFont)
-                                .foregroundStyle(WuxiaTheme.primaryInk)
-
-                            ForEach(store.masterSkills) { msk in
-                                HStack {
-                                    GradeTagBadge(grade: msk.grade)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(MudRichText.parse(msk.rawName).attributed)
-                                            .font(WuxiaTheme.subheadlineFont)
-                                        Text("师父境界：Lv.\(msk.level)")
-                                            .font(.caption2)
-                                            .foregroundStyle(WuxiaTheme.secondaryInk)
-                                    }
-                                    Spacer()
-                                    if let mid = store.activeMasterId {
-                                        WuxiaActionChip("请教", style: .primary) {
-                                            store.sendCommand("xue \(msk.id) from \(mid)")
-                                        }
-                                    } else if let fid = store.activeFollowerSkillOwnerId {
-                                        WuxiaActionChip("指点练习", style: .gold) {
-                                            store.sendCommand("dc \(fid) lianxi \(msk.id)")
-                                        }
-                                    }
-                                }
-                                Divider()
-                            }
-                        }
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("随身秘籍书架")
+                        .font(WuxiaTheme.sectionSerifFont)
+                    Spacer()
+                    WuxiaActionChip("刷新", style: .secondary) {
+                        store.sendCommand("sbook")
                     }
                 }
 
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("随身书架秘籍")
-                                .font(WuxiaTheme.sectionSerifFont)
-                                .foregroundStyle(WuxiaTheme.primaryInk)
-                            Spacer()
-                            WuxiaActionChip("刷新书架", style: .secondary) {
-                                store.sendCommand("sbook")
-                            }
-                        }
-
-                        if store.bookshelfItems.isEmpty {
-                            Text("书架中暂无秘籍，可在门派后勤或副本中获取秘籍放入书架。")
-                                .font(WuxiaTheme.captionFont)
-                                .foregroundStyle(WuxiaTheme.mutedInk)
-                        } else {
-                            ForEach(store.bookshelfItems) { book in
-                                HStack {
-                                    GradeTagBadge(grade: book.grade)
-                                    Text(MudRichText.parse(book.rawName).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Spacer()
-                                    WuxiaActionChip("研读", style: .primary) {
-                                        store.sendCommand("study \(book.index)")
-                                    }
+                if store.bookshelfItems.isEmpty {
+                    Text("书架中暂无秘籍，可在门派后勤或副本中获取秘籍放入书架。")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                        .padding(.top, 28)
+                } else {
+                    ForEach(store.bookshelfItems) { book in
+                        WuxiaCard(padding: 11) {
+                            HStack {
+                                GradeTagBadge(grade: book.grade)
+                                Text(MudRichText.parse(book.rawName).attributed)
+                                    .font(WuxiaTheme.subheadlineFont)
+                                Spacer()
+                                WuxiaActionChip("研读", style: .primary) {
+                                    store.sendCommand("study \(book.index)")
                                 }
                             }
                         }
