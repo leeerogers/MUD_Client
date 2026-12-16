@@ -26,13 +26,21 @@ permissions:
 
 jobs:
   build-ios:
-    name: Build iOS App (macOS 15)
-    runs-on: macos-15
+    name: Build iOS App (macOS ARM64)
+    runs-on: macos-14
     timeout-minutes: 25
 
     steps:
       - name: Checkout client repository
         uses: actions/checkout@v4
+
+      - name: Select Xcode 16+ if available
+        run: |
+          LATEST_XCODE=$(ls -d /Applications/Xcode_16*.app 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$LATEST_XCODE" ]; then
+            sudo xcode-select -s "$LATEST_XCODE"
+          fi
+          xcodebuild -version
 
       - name: Inject optional private server preset (build-time only)
         env:
