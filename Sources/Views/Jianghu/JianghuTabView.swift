@@ -411,17 +411,9 @@ struct JianghuTabView: View {
 
     private func compactEntityDisplayName(for entity: MudRoomEntity, isSelf: Bool) -> String {
         if isSelf && !store.playerName.isEmpty {
-            return store.playerName
+            return MudGameStore.extractPureCharacterName(store.playerName)
         }
-        let plain = entity.plainName.trimmingCharacters(in: .whitespacesAndNewlines)
-        // 若名字带有头衔空格（如 "普通百姓 张三"），优先展示后面的真实名号
-        if plain.count > 6, let lastSpace = plain.lastIndex(of: " ") {
-            let suffix = plain[plain.index(after: lastSpace)...].trimmingCharacters(in: .whitespaces)
-            if suffix.count >= 2 {
-                return suffix
-            }
-        }
-        return plain
+        return MudGameStore.extractPureCharacterName(entity.plainName)
     }
 
     private func entityNameColor(for entity: MudRoomEntity, isSelf: Bool) -> Color {

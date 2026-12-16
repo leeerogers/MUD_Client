@@ -16,6 +16,7 @@ public enum MudConnectionPhase: Equatable, Sendable {
 public final class MudWebSocketClient {
     public var onPhaseChanged: ((MudConnectionPhase) -> Void)?
     public var onFrameReceived: ((String) -> Void)?
+    public var onForegroundAliveConfirmed: (() -> Void)?
 
     private var urlSession: URLSession?
     private var webSocketTask: URLSessionWebSocketTask?
@@ -70,14 +71,26 @@ public final class MudWebSocketClient {
         phase = .disconnected
     }
 
-    /// App 从后台切回前台时立即检查并执行 0.2s 热重连
+    /// App 从后台切回前台时立即检查（内置 2.0s 半开死连接超时看门狗，存活则触发前台状态刷新，失联则秒级热重连）
     public func resumeIfNeeded() {
         guard !manualDisconnect, targetURL != nil, !authU.isEmpty, !authP.isEmpty else { return }
         if let task = webSocketTask, task.state == .running, phase == .connected {
+            var resolved = false
+            let watchdog = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled, !resolved else { return }
+                resolved = true
+                self?.scheduleReconnect(immediate: true)
+            }
             task.sendPing { [weak self] error in
-                if error != nil {
-                    Task { @MainActor in
+                Task { @MainActor in
+                    watchdog.cancel()
+                    guard !resolved else { return }
+                    resolved = true
+                    if error != nil {
                         self?.scheduleReconnect(immediate: true)
+                    } else {
+                        self?.onForegroundAliveConfirmed?()
                     }
                 }
             }
