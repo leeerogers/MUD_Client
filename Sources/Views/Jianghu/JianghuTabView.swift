@@ -1,0 +1,766 @@
+import SwiftUI
+
+/// 「江湖」竖屏主战屏：
+/// 顶栏状态篆印 + 直观「上北下南 · 左西右东」主屏方位格 + 房间人物横条 + 单行传音栏 + 自动折叠刷屏的富文本战报流 + 紧凑单行绝招与气血内力底栏
+struct JianghuTabView: View {
+    @Bindable var store: MudGameStore
+
+    @State private var isSceneDescExpanded: Bool = false
+    @State private var isSpatialCrossVisible: Bool = true
+    @State private var isShowingCompassSheet: Bool = false
+    @State private var compassInitialSegment: Int = 1
+    @State private var isShowingChatSheet: Bool = false
+    @State private var isShowingCommandInput: Bool = false
+    @State private var rawCommandDraft: String = ""
+    @State private var autoScrollLockedToBottom: Bool = true
+
+    private struct ResolvedExitSlot {
+        let dirCommand: String
+        let arrowPrefix: String
+        let arrowSuffix: String
+        let destination: String
+    }
+
+    private static let extraDirectionLabels: [String: String] = [
+        "up": "▲ 上", "down": "▼ 下", "enter": "⏎ 进", "out": "⏎ 出",
+        "northup": "↑ 北上", "southup": "↓ 南上", "eastup": "东上 →", "westup": "← 西上",
+        "northdown": "↑ 北下", "southdown": "↓ 南下", "eastdown": "东下 →", "westdown": "← 西下"
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            topHeaderBar
+
+            Divider()
+
+            // 可折叠房间文字描述 + 直观「上北下南·左西右东」空间方位格 + 场景交互芯片
+            sceneAndSpatialExitsSection
+
+            // 房间内 NPC / 怪物 / 玩家横向卡片条（严格锁定单行高度）
+            if !store.roomEntities.isEmpty {
+                roomEntitiesStrip
+            }
+
+            // 正在打坐/疗伤/挖矿/练习时的状态控制胶囊条
+            if let act = store.activityState {
+                activityBanner(act)
+            }
+
+            // 单行紧凑聊天跑马灯
+            channelTickerBar
+
+            // 核心虚拟化富文本战斗/叙事流
+            combatLogStream
+
+            // 底部单手拇指操作坞：单行紧凑招式栏 + 气血内力 + 手动指令框
+            bottomThumbCombatDock
+        }
+        .background(WuxiaTheme.canvasBackground)
+        .sheet(item: $store.activeEntitySheet) { detail in
+            EntityInteractionSheet(store: store, detail: detail)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $isShowingCompassSheet) {
+            CompassAndMapSheet(store: store, selectedMode: compassInitialSegment)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $isShowingChatSheet) {
+            ChannelChatSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+
+    // MARK: - 1. 顶部房间标题与舆图/快行栏
+
+    private var topHeaderBar: some View {
+        HStack(spacing: 8) {
+            let sealChar = store.inCombat ? "战" : (store.activityState?.sealCharacter ?? "闲")
+            SealStatusBadge(sealChar, isAlert: store.inCombat)
+
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isSceneDescExpanded.toggle()
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Text(store.roomName.isEmpty ? "江湖某处" : store.roomName)
+                        .font(WuxiaTheme.titleSerifFont)
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .lineLimit(1)
+                    Image(systemName: isSceneDescExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                }
+                .frame(minHeight: 44)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 4)
+
+            // 折叠/展开主屏方位盘开关
+            Button {
+                WuxiaHaptics.lightTap()
+                withAnimation(.easeInOut(duration: 0.18)) {
+                    isSpatialCrossVisible.toggle()
+                }
+            } label: {
+                Image(systemName: isSpatialCrossVisible ? "safari.fill" : "safari")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(isSpatialCrossVisible ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                    .frame(width: 40, height: 40)
+                    .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
+
+            Button {
+                compassInitialSegment = 2
+                store.sendCommand("jh", fromAutomation: true)
+                isShowingCompassSheet = true
+            } label: {
+                Label("快行", systemImage: "paperplane.fill")
+                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 40)
+                    .background(WuxiaTheme.bronzeGold.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                compassInitialSegment = 1
+                let prefix = store.roomPath.split(separator: "/").first.map(String.init) ?? "yz"
+                store.sendCommand("map \(prefix)", fromAutomation: true)
+                isShowingCompassSheet = true
+            } label: {
+                Label("舆图", systemImage: "map.fill")
+                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 10)
+                    .frame(minWidth: 44, minHeight: 40)
+                    .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 3)
+        .background(WuxiaTheme.cardBackground)
+    }
+
+    // MARK: - 2. 直观「上北下南 · 左西右东」空间方位十字九宫格 + 场景动作
+
+    private var sceneAndSpatialExitsSection: some View {
+        let layout = resolveSpatialLayout()
+        return VStack(alignment: .leading, spacing: 5) {
+            if isSceneDescExpanded && !store.roomRawDesc.isEmpty {
+                Text(MudRichText.parse(store.roomRawDesc).attributed)
+                    .font(WuxiaTheme.subheadlineFont)
+                    .lineSpacing(3)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 6)
+            }
+
+            if isSpatialCrossVisible && !store.roomExits.isEmpty {
+                VStack(spacing: 5) {
+                    // 第一行：西北 | ↑ 北 | 东北
+                    HStack(spacing: 6) {
+                        spatialExitCell(slot: layout.nw, cardinalWatermark: nil)
+                        spatialExitCell(slot: layout.n, cardinalWatermark: "北")
+                        spatialExitCell(slot: layout.ne, cardinalWatermark: nil)
+                    }
+                    // 第二行：← 西 | ● 当前所在 | 东 →
+                    HStack(spacing: 6) {
+                        spatialExitCell(slot: layout.w, cardinalWatermark: "西")
+                        centerCurrentRoomAnchor
+                        spatialExitCell(slot: layout.e, cardinalWatermark: "东")
+                    }
+                    // 第三行：西南 | ↓ 南 | 东南
+                    HStack(spacing: 6) {
+                        spatialExitCell(slot: layout.sw, cardinalWatermark: nil)
+                        spatialExitCell(slot: layout.s, cardinalWatermark: "南")
+                        spatialExitCell(slot: layout.se, cardinalWatermark: nil)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+
+            // 额外地势出口（上楼/下楼/进入/离开）与房间内嵌交互物（石碑/牌匾/搜索等）
+            let hasExtraRow = !layout.overflowDirs.isEmpty
+                || (!isSpatialCrossVisible && !store.roomExits.isEmpty)
+                || !store.roomCommands.isEmpty
+                || !store.roomInlineCommands.isEmpty
+
+            if hasExtraRow {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        let dirsToShow = isSpatialCrossVisible ? layout.overflowDirs : store.roomExits.keys.sorted()
+                        ForEach(dirsToShow, id: \.self) { dir in
+                            let target = shortRoomLabel(store.roomExits[dir] ?? dir)
+                            let dirTag = Self.extraDirectionLabels[dir] ?? dir
+                            WuxiaActionChip("\(dirTag)·\(target)", style: .secondary) {
+                                store.sendCommand("go \(dir)")
+                            }
+                        }
+
+                        ForEach(store.roomCommands) { cmd in
+                            WuxiaActionChip(cmd.name, systemImage: "hand.tap", style: .gold) {
+                                store.sendCommand(cmd.cmd)
+                            }
+                        }
+
+                        ForEach(store.roomInlineCommands) { inlineCmd in
+                            WuxiaActionChip(inlineCmd.label, systemImage: "sparkle.magnifyingglass", style: .gold) {
+                                store.sendCommand(inlineCmd.command)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 5)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .background(WuxiaTheme.cardBackground.opacity(0.96))
+    }
+
+    private var centerCurrentRoomAnchor: some View {
+        Button {
+            WuxiaHaptics.lightTap()
+            store.sendCommand("look")
+        } label: {
+            HStack(spacing: 4) {
+                Circle()
+                    .fill(WuxiaTheme.cinnabarRed)
+                    .frame(width: 6, height: 6)
+                Text(shortRoomLabel(store.roomName.isEmpty ? "当前位置" : store.roomName))
+                    .font(.system(.caption, design: .serif, weight: .bold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+            .background(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .fill(WuxiaTheme.bronzeGold.opacity(0.11))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("当前所在：\(store.roomName)，点击观察四周")
+    }
+
+    @ViewBuilder
+    private func spatialExitCell(slot: ResolvedExitSlot?, cardinalWatermark: String?) -> some View {
+        if let slot {
+            Button {
+                WuxiaHaptics.lightTap()
+                store.sendCommand("go \(slot.dirCommand)")
+            } label: {
+                HStack(spacing: 3) {
+                    if !slot.arrowPrefix.isEmpty {
+                        Text(slot.arrowPrefix)
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(WuxiaTheme.cinnabarRed)
+                    }
+                    Text(shortRoomLabel(slot.destination))
+                        .font(.system(.footnote, design: .default, weight: .semibold))
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if !slot.arrowSuffix.isEmpty {
+                        Text(slot.arrowSuffix)
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(WuxiaTheme.cinnabarRed)
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(WuxiaTheme.elevatedSlotBackground)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(WuxiaTheme.hairlineBorder, lineWidth: 1)
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else if let watermark = cardinalWatermark {
+            Text(watermark)
+                .font(.caption2)
+                .foregroundStyle(WuxiaTheme.mutedInk.opacity(0.25))
+                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                .background(
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(WuxiaTheme.hairlineBorder.opacity(0.35), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
+                )
+        } else {
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+        }
+    }
+
+    private func resolveSpatialLayout() -> (
+        nw: ResolvedExitSlot?, n: ResolvedExitSlot?, ne: ResolvedExitSlot?,
+        w: ResolvedExitSlot?, e: ResolvedExitSlot?,
+        sw: ResolvedExitSlot?, s: ResolvedExitSlot?, se: ResolvedExitSlot?,
+        overflowDirs: [String]
+    ) {
+        var used = Set<String>()
+
+        func pick(_ candidates: [(dir: String, pre: String, suf: String)]) -> ResolvedExitSlot? {
+            for c in candidates {
+                if let dest = store.roomExits[c.dir] {
+                    used.insert(c.dir)
+                    return ResolvedExitSlot(dirCommand: c.dir, arrowPrefix: c.pre, arrowSuffix: c.suf, destination: dest)
+                }
+            }
+            return nil
+        }
+
+        let nw = pick([("northwest", "↖", "")])
+        let n = pick([("north", "↑", ""), ("northup", "↑上", ""), ("northdown", "↑下", "")])
+        let ne = pick([("northeast", "", "↗")])
+        let w = pick([("west", "←", ""), ("westup", "←上", ""), ("westdown", "←下", "")])
+        let e = pick([("east", "", "→"), ("eastup", "", "上→"), ("eastdown", "", "下→")])
+        let sw = pick([("southwest", "↙", "")])
+        let s = pick([("south", "↓", ""), ("southup", "↓上", ""), ("southdown", "↓下", "")])
+        let se = pick([("southeast", "", "↘")])
+
+        let overflow = store.roomExits.keys.sorted().filter { !used.contains($0) }
+        return (nw, n, ne, w, e, sw, s, se, overflow)
+    }
+
+    /// 自动剥离与当前房间相同的区域前缀（例如当前在「新手-训练室」，出口「新手-练功房」精简显示为「练功房」）
+    private func shortRoomLabel(_ raw: String) -> String {
+        if let dashIdx = store.roomName.firstIndex(of: "-") {
+            let prefix = String(store.roomName[...dashIdx])
+            if raw.hasPrefix(prefix) && raw.count > prefix.count {
+                return String(raw.dropFirst(prefix.count))
+            }
+        }
+        return raw
+    }
+
+    // MARK: - 3. 房间人物/怪物紧凑横条（智能提取角色真名，杜绝「普通百姓...」截断）
+
+    private var roomEntitiesStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 7) {
+                ForEach(store.roomEntities) { entity in
+                    let isSelf = entity.id == store.playerId
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        if isSelf {
+                            store.activeEntitySheet = MudEntityDetail(
+                                id: entity.id,
+                                rawName: entity.rawName,
+                                rawDesc: "当前境界：\(WuxiaTheme.realmName(for: store.realmLevel))\n气血：\(entity.hp)/\(entity.maxHp)\n内力：\(entity.mp)/\(entity.maxMp)",
+                                commands: [
+                                    MudCommandButton(name: "打坐吐纳", cmd: "dazuo"),
+                                    MudCommandButton(name: "运功疗伤", cmd: "liaoshang"),
+                                    MudCommandButton(name: "端详自身", cmd: "look \(entity.id)"),
+                                    MudCommandButton(name: "刷新状态", cmd: "score")
+                                ]
+                            )
+                        } else {
+                            store.sendCommand("select \(entity.id)")
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 4) {
+                                Text(roleBadgeTag(for: entity, isSelf: isSelf))
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(roleBadgeColor(for: entity, isSelf: isSelf), in: RoundedRectangle(cornerRadius: 4))
+
+                                Text(compactEntityDisplayName(for: entity, isSelf: isSelf))
+                                    .font(WuxiaTheme.subheadlineFont)
+                                    .foregroundStyle(entityNameColor(for: entity, isSelf: isSelf))
+                                    .lineLimit(1)
+                            }
+                            VitalsDualBar(
+                                hp: entity.hp,
+                                maxHp: entity.maxHp,
+                                mp: entity.mp,
+                                maxMp: entity.maxMp,
+                                compact: true
+                            )
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 6)
+                        .frame(minWidth: 108, maxWidth: 168, minHeight: 42, maxHeight: 44, alignment: .leading)
+                        .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(isSelf ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.hairlineBorder, lineWidth: 1)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func compactEntityDisplayName(for entity: MudRoomEntity, isSelf: Bool) -> String {
+        if isSelf && !store.playerName.isEmpty {
+            return store.playerName
+        }
+        let plain = entity.plainName.trimmingCharacters(in: .whitespacesAndNewlines)
+        // 若名字带有头衔空格（如 "普通百姓 张三"），优先展示后面的真实名号
+        if plain.count > 6, let lastSpace = plain.lastIndex(of: " ") {
+            let suffix = plain[plain.index(after: lastSpace)...].trimmingCharacters(in: .whitespaces)
+            if suffix.count >= 2 {
+                return suffix
+            }
+        }
+        return plain
+    }
+
+    private func entityNameColor(for entity: MudRoomEntity, isSelf: Bool) -> Color {
+        if isSelf { return WuxiaTheme.bronzeGold }
+        if entity.isMaster || entity.isTrader { return WuxiaTheme.jadeGreen }
+        return WuxiaTheme.primaryInk
+    }
+
+    private func roleBadgeTag(for e: MudRoomEntity, isSelf: Bool) -> String {
+        if isSelf { return "己" }
+        if e.isMaster { return "师" }
+        if e.isTrader { return "商" }
+        if e.isFollower { return "随" }
+        if e.isPlayer { return "侠" }
+        return "人"
+    }
+
+    private func roleBadgeColor(for e: MudRoomEntity, isSelf: Bool) -> Color {
+        if isSelf { return WuxiaTheme.bronzeGold }
+        if e.isMaster { return WuxiaTheme.cinnabarRed }
+        if e.isTrader { return WuxiaTheme.jadeGreen }
+        if e.isPlayer || e.isFollower { return WuxiaTheme.qiAzure }
+        return WuxiaTheme.secondaryInk
+    }
+
+    // MARK: - 4. 持续状态横幅 (`type: "state"`)
+
+    private func activityBanner(_ act: MudActivityState) -> some View {
+        HStack(spacing: 8) {
+            ProgressView()
+                .controlSize(.small)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(act.title)
+                    .font(WuxiaTheme.captionFont.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.primaryInk)
+                if let firstDesc = act.descriptions.first {
+                    Text(MudRichText.stripAllTags(firstDesc))
+                        .font(.caption2)
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                        .lineLimit(1)
+                }
+            }
+            Spacer()
+            ForEach(act.commands) { btn in
+                WuxiaActionChip(btn.name, style: .gold) {
+                    store.sendCommand(btn.cmd)
+                }
+            }
+            if !act.noStop {
+                WuxiaActionChip("收功", style: .danger) {
+                    store.sendCommand("state stop")
+                }
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(WuxiaTheme.bronzeGold.opacity(0.10))
+    }
+
+    // MARK: - 5. 频道单行紧凑跑马灯
+
+    private var channelTickerBar: some View {
+        Button {
+            store.unreadChatCount = 0
+            isShowingChatSheet = true
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .font(.caption2)
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+
+                if let latest = store.chatMessages.last {
+                    Text("[\(latest.channelLabel)] \(latest.senderName)：\(MudRichText.stripAllTags(latest.rawContent))")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                        .lineLimit(1)
+                } else {
+                    Text("江湖传音 · 点击发言")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                        .lineLimit(1)
+                }
+
+                Spacer()
+
+                if store.unreadChatCount > 0 {
+                    Text("\(min(99, store.unreadChatCount))")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 32, maxHeight: 34)
+            .background(WuxiaTheme.elevatedSlotBackground.opacity(0.65))
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 6. 虚拟化富文本战斗与剧情日志流（支持刷屏自动折叠 ×N 与精准底部哨兵）
+
+    private var combatLogStream: some View {
+        ScrollViewReader { proxy in
+            ZStack(alignment: .bottomTrailing) {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(store.logLines) { line in
+                            logRow(line)
+                                .id(line.id)
+                        }
+                        Color.clear
+                            .frame(height: 4)
+                            .id("__BOTTOM__")
+                            .onAppear {
+                                autoScrollLockedToBottom = true
+                            }
+                            .onDisappear {
+                                autoScrollLockedToBottom = false
+                            }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onChange(of: store.logLines.last?.id) { _, _ in
+                    guard autoScrollLockedToBottom else { return }
+                    proxy.scrollTo("__BOTTOM__", anchor: .bottom)
+                }
+
+                if !autoScrollLockedToBottom && store.logLines.count > 12 {
+                    Button {
+                        autoScrollLockedToBottom = true
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            proxy.scrollTo("__BOTTOM__", anchor: .bottom)
+                        }
+                    } label: {
+                        Label("最新", systemImage: "arrow.down.to.line")
+                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 38)
+                            .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                            .shadow(radius: 5)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(10)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func logRow(_ line: MudLogLine) -> some View {
+        if let divider = line.parsed.dividerTitle {
+            HStack(spacing: 8) {
+                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
+                Text(divider)
+                    .font(WuxiaTheme.captionFont.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
+            }
+            .padding(.vertical, 3)
+        } else {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(line.parsed.attributed)
+                        .font(WuxiaTheme.logBodyFont)
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+
+                    if line.repeatCount > 1 {
+                        Text("×\(line.repeatCount)")
+                            .font(.system(.caption2, design: .monospaced, weight: .bold))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !line.parsed.inlineCommands.isEmpty || !line.attachedCommands.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(line.parsed.inlineCommands) { ic in
+                                WuxiaActionChip(ic.label, style: .gold) {
+                                    store.sendCommand(ic.command)
+                                }
+                            }
+                            ForEach(line.attachedCommands) { btn in
+                                WuxiaActionChip(btn.name, style: .primary) {
+                                    store.sendCommand(btn.cmd)
+                                }
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    // MARK: - 7. 底部紧凑单行绝招栏、气血内力槽与手动指令框
+
+    private var bottomThumbCombatDock: some View {
+        VStack(spacing: 6) {
+            Divider()
+
+            // 激活 Buff / Debuff 状态条（锁定单行高度）
+            if !store.playerBuffs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(store.playerBuffs) { buff in
+                            Button {
+                                store.sendCommand("status \(buff.sid)")
+                            } label: {
+                                Text("\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 4)
+                                    .background(
+                                        (buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen).opacity(0.13),
+                                        in: Capsule()
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // 100ms 刷新率的紧凑单行绝招与快捷动作条（固定单行高度，绝不纵向拉伸！）
+            TimelineView(.periodic(from: .now, by: 0.1)) { timeline in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 7) {
+                        ForEach(store.combatSkillSlots) { slot in
+                            CircularCooldownSkillButton(
+                                title: slot.plainName,
+                                remainingSeconds: slot.remainingSeconds(at: timeline.date),
+                                totalSeconds: slot.totalSeconds,
+                                isItem: false
+                            ) {
+                                store.sendCommand("perform \(slot.id)")
+                            }
+                        }
+
+                        ForEach(store.quickItemSlots) { itemSlot in
+                            CircularCooldownSkillButton(
+                                title: itemSlot.plainName,
+                                remainingSeconds: itemSlot.remainingSeconds(at: timeline.date),
+                                totalSeconds: itemSlot.totalSeconds,
+                                isItem: true
+                            ) {
+                                store.sendCommand("use \(itemSlot.id)")
+                            }
+                        }
+
+                        ForEach(store.generalActions) { act in
+                            WuxiaActionChip(act.name, style: .secondary) {
+                                store.sendCommand(act.cmd)
+                            }
+                        }
+
+                        if store.combatSkillSlots.isEmpty && store.generalActions.isEmpty {
+                            WuxiaActionChip("打坐", style: .secondary) { store.sendCommand("dazuo") }
+                            WuxiaActionChip("疗伤", style: .secondary) { store.sendCommand("liaoshang") }
+                            WuxiaActionChip("观察", style: .secondary) { store.sendCommand("look") }
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // 气血 / 内力实时双槽 + 命令行开关按钮
+            HStack(spacing: 10) {
+                VitalsDualBar(
+                    hp: store.playerHp,
+                    maxHp: store.playerMaxHp,
+                    mp: store.playerMp,
+                    maxMp: store.playerMaxMp
+                )
+
+                Button {
+                    WuxiaHaptics.lightTap()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isShowingCommandInput.toggle()
+                    }
+                } label: {
+                    Image(systemName: isShowingCommandInput ? "keyboard.chevron.compact.down" : "terminal")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .frame(width: 40, height: 40)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("手动输入 MUD 指令")
+            }
+            .padding(.horizontal, 12)
+
+            if isShowingCommandInput {
+                HStack(spacing: 8) {
+                    TextField("输入原始指令（如 look / dazuo / gm help）", text: $rawCommandDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.send)
+                        .onSubmit { submitRawCommand() }
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 42)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+
+                    WuxiaActionChip("发送", style: .primary) {
+                        submitRawCommand()
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+        }
+        .padding(.bottom, 6)
+        .background(WuxiaTheme.cardBackground)
+    }
+
+    private func submitRawCommand() {
+        let cmd = rawCommandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cmd.isEmpty else { return }
+        store.sendCommand(cmd)
+        rawCommandDraft = ""
+    }
+}

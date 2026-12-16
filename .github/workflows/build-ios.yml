@@ -1,0 +1,337 @@
+name: Build iOS Client
+
+on:
+  workflow_dispatch:
+    inputs:
+      distribution_mode:
+        description: "Build mode: adhoc (encrypted signed IPA), testflight, or unsigned"
+        required: true
+        type: choice
+        options:
+          - adhoc
+          - unsigned
+          - testflight
+        default: adhoc
+      marketing_version:
+        description: "Marketing Version (CFBundleShortVersionString)"
+        required: false
+        type: string
+        default: "1.0.3"
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Build iOS App (macOS 15)
+    runs-on: macos-15
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout client repository
+        uses: actions/checkout@v4
+
+      - name: Inject optional private server preset (build-time only)
+        env:
+          DEFAULT_MUD_URL: ${{ secrets.DEFAULT_MUD_URL }}
+          DEFAULT_MUD_NAME: ${{ secrets.DEFAULT_MUD_NAME }}
+        run: |
+          python3 - <<'PY'
+          import os
+          url = (os.environ.get("DEFAULT_MUD_URL") or "").strip()
+          name = (os.environ.get("DEFAULT_MUD_NAME") or "主服").strip()
+          if url:
+              p = "Sources/Core/MudModels.swift"
+              src = open(p, encoding="utf-8").read()
+              old_block = 'id: "official-mud",\n        name: "默认服务器",\n        webBaseURL: "http://127.0.0.1:8088"'
+              new_block = f'id: "official-mud",\n        name: "{name}",\n        webBaseURL: "{url}"'
+              assert old_block in src, "Preset anchor not found in MudModels.swift"
+              open(p, "w", encoding="utf-8").write(src.replace(old_block, new_block, 1))
+              print("Injected custom default server preset.")
+          else:
+              print("No custom server preset configured; keeping localhost default.")
+          PY
+
+      - name: Install XcodeGen & Generate Xcode Project
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen generate
+
+      - name: Determine Signing Mode
+        id: mode
+        env:
+          REQ_MODE: ${{ inputs.distribution_mode || 'adhoc' }}
+          HAS_P12: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 != '' }}
+          HAS_ASC: ${{ secrets.ASC_PRIVATE_KEY_BASE64 != '' }}
+          HAS_ENC: ${{ secrets.ARTIFACT_ENC_KEY != '' }}
+        run: |
+          if [ "$REQ_MODE" != "unsigned" ] && [ "$HAS_P12" = "true" ] && [ "$HAS_ASC" = "true" ] && [ "$HAS_ENC" = "true" ]; then
+            echo "effective=$REQ_MODE" >> "$GITHUB_OUTPUT"
+          else
+            echo "effective=unsigned" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build Unsigned IPA (Open-Source / Fork Mode)
+        if: ${{ steps.mode.outputs.effective == 'unsigned' }}
+        run: |
+          chmod +x scripts/build-unsigned-ipa.sh
+          ./scripts/build-unsigned-ipa.sh
+
+      - name: Upload Unsigned IPA Artifact
+        if: ${{ steps.mode.outputs.effective == 'unsigned' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: WuShenMud-unsigned-build-${{ github.run_number }}
+          path: build/WuShenMud-unsigned.ipa
+          retention-days: 7
+
+      - name: Import Distribution Certificate & Auto-Provision Profile
+        if: ${{ steps.mode.outputs.effective != 'unsigned' }}
+        env:
+          MODE: ${{ steps.mode.outputs.effective }}
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          APPLE_DISTRIBUTION_P12_BASE64: ${{ secrets.APPLE_DISTRIBUTION_P12_BASE64 }}
+          APPLE_P12_PASSWORD: ${{ secrets.APPLE_P12_PASSWORD }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          CERT_PATH="$RUNNER_TEMP/apple_distribution.p12"
+          CERT_PEM="$RUNNER_TEMP/apple_distribution.pem"
+          WWDR_PATH="$RUNNER_TEMP/AppleWWDRCAG3.cer"
+          PP_PATH="$RUNNER_TEMP/profile.mobileprovision"
+          KEYCHAIN_PATH="$RUNNER_TEMP/app-signing.keychain-db"
+          KEYCHAIN_PASS="$(uuidgen)"
+
+          echo -n "$APPLE_DISTRIBUTION_P12_BASE64" | base64 --decode -o "$CERT_PATH"
+          curl -fsSL https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$WWDR_PATH"
+
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+
+          security import "$WWDR_PATH" -k "$KEYCHAIN_PATH" -T /usr/bin/codesign
+          security import "$CERT_PATH" -P "$APPLE_P12_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN_PATH"
+          security list-keychain -d user -s "$KEYCHAIN_PATH" login.keychain-db
+
+          openssl pkcs12 -in "$CERT_PATH" -passin env:APPLE_P12_PASSWORD -clcerts -nokeys -out "$CERT_PEM" -legacy || \
+            openssl pkcs12 -in "$CERT_PATH" -passin env:APPLE_P12_PASSWORD -clcerts -nokeys -out "$CERT_PEM"
+          CERT_SERIAL=$(openssl x509 -in "$CERT_PEM" -noout -serial | cut -d'=' -f2 | tr '[:lower:]' '[:upper:]' | sed 's/^0*//')
+          export CERT_SERIAL PP_PATH
+
+          python3 -m venv "$RUNNER_TEMP/asc-venv"
+          "$RUNNER_TEMP/asc-venv/bin/pip" install --quiet pyjwt cryptography requests
+
+          "$RUNNER_TEMP/asc-venv/bin/python" - <<'PY'
+          import base64, os, time, jwt, requests
+
+          key_id = os.environ["ASC_KEY_ID"].strip()
+          issuer_id = os.environ["ASC_ISSUER_ID"].strip()
+          priv_key = base64.b64decode(os.environ["ASC_PRIVATE_KEY_BASE64"]).decode("utf-8")
+          mode = os.environ.get("MODE", "adhoc")
+          bundle_ident = os.environ["APP_BUNDLE_ID"].strip()
+          target_serial = os.environ.get("CERT_SERIAL", "")
+          pp_path = os.environ["PP_PATH"]
+
+          now = int(time.time())
+          token = jwt.encode(
+              {"iss": issuer_id, "iat": now, "exp": now + 900, "aud": "appstoreconnect-v1"},
+              priv_key,
+              algorithm="ES256",
+              headers={"kid": key_id, "typ": "JWT"},
+          )
+          hdrs = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+          base = "https://api.appstoreconnect.apple.com/v1"
+
+          def api_get(path, params=None):
+              r = requests.get(base + path, headers=hdrs, params=params, timeout=20)
+              r.raise_for_status()
+              return r.json()
+
+          b_res = api_get("/bundleIds", {"filter[identifier]": bundle_ident})
+          exact = [b for b in b_res.get("data", []) if b["attributes"]["identifier"] == bundle_ident]
+          if exact:
+              bundle_id = exact[0]["id"]
+          else:
+              r = requests.post(
+                  base + "/bundleIds",
+                  headers=hdrs,
+                  json={"data": {"type": "bundleIds", "attributes": {"identifier": bundle_ident, "name": "WuShenMud", "platform": "IOS"}}},
+                  timeout=20,
+              )
+              r.raise_for_status()
+              bundle_id = r.json()["data"]["id"]
+
+          certs = api_get("/certificates", {"limit": 100}).get("data", [])
+          matched_cert_id = None
+          for c in certs:
+              sn = (c["attributes"].get("serialNumber") or "").upper().lstrip("0")
+              if target_serial and sn == target_serial:
+                  matched_cert_id = c["id"]
+                  break
+          if not matched_cert_id:
+              dist_certs = [c for c in certs if "DISTRIBUTION" in (c["attributes"].get("certificateType") or "")]
+              matched_cert_id = dist_certs[0]["id"]
+
+          prof_type = "IOS_APP_ADHOC" if mode == "adhoc" else "IOS_APP_STORE"
+          prof_name = "WuShenMud PublicCI AdHoc" if mode == "adhoc" else "WuShenMud PublicCI AppStore"
+
+          existing_profs = api_get("/profiles", {"filter[name]": prof_name}).get("data", [])
+          for ep in existing_profs:
+              if ep["attributes"]["name"] == prof_name:
+                  requests.delete(f"{base}/profiles/{ep['id']}", headers=hdrs, timeout=20)
+
+          rels = {
+              "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
+              "certificates": {"data": [{"type": "certificates", "id": matched_cert_id}]},
+          }
+          if mode == "adhoc":
+              devs = api_get("/devices", {"filter[platform]": "IOS", "filter[status]": "ENABLED", "limit": 200}).get("data", [])
+              rels["devices"] = {"data": [{"type": "devices", "id": d["id"]} for d in devs]}
+              print(f"Provisioned Ad-Hoc profile for {len(devs)} registered device(s).")
+
+          cr = requests.post(
+              base + "/profiles",
+              headers=hdrs,
+              json={"data": {"type": "profiles", "attributes": {"name": prof_name, "profileType": prof_type}, "relationships": rels}},
+              timeout=25,
+          )
+          cr.raise_for_status()
+          prof_b64 = cr.json()["data"]["attributes"]["profileContent"]
+          with open(pp_path, "wb") as f:
+              f.write(base64.b64decode(prof_b64))
+          PY
+
+          PROFILE_PLIST="$RUNNER_TEMP/profile.plist"
+          security cms -D -i "$PP_PATH" > "$PROFILE_PLIST"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' "$PROFILE_PLIST")
+
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          mkdir -p "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles"
+          cp "$PP_PATH" "$HOME/Library/MobileDevice/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+          cp "$PP_PATH" "$HOME/Library/Developer/Xcode/UserData/Provisioning Profiles/${PROFILE_UUID}.mobileprovision"
+
+          echo "PROFILE_UUID=$PROFILE_UUID" >> "$GITHUB_ENV"
+          echo "KEYCHAIN_PATH=$KEYCHAIN_PATH" >> "$GITHUB_ENV"
+
+      - name: Archive, Export & Encrypt Signed IPA
+        if: ${{ steps.mode.outputs.effective != 'unsigned' }}
+        env:
+          MODE: ${{ steps.mode.outputs.effective }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APP_BUNDLE_ID: ${{ secrets.APP_BUNDLE_ID }}
+          ARTIFACT_ENC_KEY: ${{ secrets.ARTIFACT_ENC_KEY }}
+        run: |
+          set -euo pipefail
+          BUILD_NUM="$(( ${{ github.run_number }} + 10 ))"
+          VERSION="${{ inputs.marketing_version || '1.0.3' }}"
+
+          xcodebuild archive \
+            -project WuShenMud.xcodeproj \
+            -scheme WuShenMud \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/WuShenMud.xcarchive" \
+            PRODUCT_BUNDLE_IDENTIFIER="$APP_BUNDLE_ID" \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUM" \
+            CODE_SIGN_STYLE="Manual" \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_UUID" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID"
+
+          EXPORT_METHOD="release-testing"
+          if [ "$MODE" = "testflight" ]; then
+            EXPORT_METHOD="app-store-connect"
+          fi
+
+          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions.plist"
+          EXPORT_METHOD="$EXPORT_METHOD" EXPORT_PLIST="$EXPORT_PLIST" python3 - <<'PY'
+          import os, plistlib
+          pl = {
+              "method": os.environ["EXPORT_METHOD"],
+              "destination": "export",
+              "signingStyle": "manual",
+              "teamID": os.environ["APPLE_TEAM_ID"].strip(),
+              "signingCertificate": "Apple Distribution",
+              "provisioningProfiles": {
+                  os.environ["APP_BUNDLE_ID"].strip(): os.environ["PROFILE_UUID"].strip()
+              },
+              "stripSwiftSymbols": True,
+              "thinning": "<none>",
+          }
+          with open(os.environ["EXPORT_PLIST"], "wb") as f:
+              plistlib.dump(pl, f)
+          PY
+
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/WuShenMud.xcarchive" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$EXPORT_PLIST"
+
+          IPA_PATH="$(ls "$RUNNER_TEMP"/export/*.ipa | head -n 1)"
+
+          if [ "$MODE" = "testflight" ]; then
+            cp "$IPA_PATH" "$RUNNER_TEMP/testflight_upload.ipa"
+          fi
+
+          # Encrypt signed IPA with AES-256-CBC + PBKDF2 (200k iterations) before public artifact upload
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt \
+            -pass env:ARTIFACT_ENC_KEY \
+            -in "$IPA_PATH" \
+            -out "$RUNNER_TEMP/WuShenMud.ipa.enc"
+
+          # Immediately wipe plaintext archive & signed IPA prior to upload step
+          rm -rf "$RUNNER_TEMP/export" "$RUNNER_TEMP/WuShenMud.xcarchive" "$EXPORT_PLIST"
+
+      - name: Upload Encrypted IPA Artifact
+        if: ${{ steps.mode.outputs.effective != 'unsigned' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: WuShenMud-encrypted-build-${{ github.run_number }}
+          path: ${{ runner.temp }}/WuShenMud.ipa.enc
+          retention-days: 5
+
+      - name: Upload to TestFlight
+        if: ${{ steps.mode.outputs.effective == 'testflight' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY_BASE64: ${{ secrets.ASC_PRIVATE_KEY_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.appstoreconnect/private_keys"
+          KEY_FILE="$HOME/.appstoreconnect/private_keys/AuthKey_${ASC_KEY_ID}.p8"
+          echo -n "$ASC_PRIVATE_KEY_BASE64" | base64 --decode -o "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          xcrun altool --upload-app \
+            --type ios \
+            --file "$RUNNER_TEMP/testflight_upload.ipa" \
+            --apiKey "$ASC_KEY_ID" \
+            --apiIssuer "$ASC_ISSUER_ID" \
+            --verbose
+          rm -f "$RUNNER_TEMP/testflight_upload.ipa"
+
+      - name: Clean up sensitive files
+        if: always()
+        run: |
+          if [ -n "${KEYCHAIN_PATH:-}" ] && [ -f "$KEYCHAIN_PATH" ]; then
+            security delete-keychain "$KEYCHAIN_PATH" || true
+          fi
+          rm -rf "$HOME/.appstoreconnect/private_keys" \
+                 "$RUNNER_TEMP/apple_distribution.p12" \
+                 "$RUNNER_TEMP/apple_distribution.pem" \
+                 "$RUNNER_TEMP/profile.mobileprovision" \
+                 "$RUNNER_TEMP/profile.plist" \
+                 "$RUNNER_TEMP/testflight_upload.ipa" || true

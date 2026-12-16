@@ -1,0 +1,1722 @@
+import Foundation
+import Observation
+import UIKit
+
+/// 顶层导航阶段
+public enum MudSessionStage: Equatable, Sendable {
+    case unauthenticated
+    case roleSelection
+    case inWorld
+}
+
+/// 底部四大原生导航分页
+public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
+    case jianghu = 0
+    case pack = 1
+    case martial = 2
+    case courtyard = 3
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .jianghu: return "江湖"
+        case .pack: return "行囊"
+        case .martial: return "武学"
+        case .courtyard: return "门庭"
+        }
+    }
+
+    public var sfSymbol: String {
+        switch self {
+        case .jianghu: return "sparkles.rectangle.stack"
+        case .pack: return "shippingbox"
+        case .martial: return "figure.martial.arts"
+        case .courtyard: return "building.columns"
+        }
+    }
+}
+
+/// 武神传说2 全局响应式状态中枢（完整对接 26 类顶层数据包与 18 类 dialog 子协议）
+@MainActor
+@Observable
+public final class MudGameStore {
+    // MARK: - 基础设施
+
+    public let apiClient = MudAPIClient()
+    public let wsClient = MudWebSocketClient()
+    public let automation = MudAutomationEngine()
+
+    private let profilesKey = "wushen_server_profiles_v2"
+    private let selectedProfileKey = "wushen_selected_profile_id_v2"
+    private let keepAwakeKey = "wushen_keep_screen_awake_v1"
+    private let maxLogCapacity = 420
+
+    // MARK: - 服务器与账号会话状态
+
+    public var serverProfiles: [MudServerProfile] = []
+    public var selectedProfileId: String = MudServerProfile.defaultPublic.id {
+        didSet { UserDefaults.standard.set(selectedProfileId, forKey: selectedProfileKey) }
+    }
+    public var remoteNodes: [MudRemoteServerNode] = []
+    public var selectedRemoteNodeId: Int?
+    public var savedAccounts: [SavedMudAccount] = []
+
+    public var connectionPhase: MudConnectionPhase = .disconnected
+    public var sessionStage: MudSessionStage = .unauthenticated
+    public var selectedTab: MudMainTab = .jianghu
+
+    public var activeUsername: String = ""
+    public var activeCertU: String = ""
+    public var activeCertP: String = ""
+    public var authErrorMessage: String?
+    public var isBusyLoadingAuth: Bool = false
+
+    public var availableRoles: [MudRoleSummary] = []
+    public var roleCreationError: String?
+
+    // MARK: - 角色核心运行时状态
+
+    public var playerId: String = ""
+    public var playerName: String = ""
+    public var realmLevel: Int = 0
+    public var playerHp: Int = 100
+    public var playerMaxHp: Int = 100
+    public var playerMp: Int = 100
+    public var playerMaxMp: Int = 100
+    public var playerBuffs: [MudActiveBuff] = []
+    public var inCombat: Bool = false
+    public var isDead: Bool = false
+    public var deathReliveCommands: [MudCommandButton] = []
+    public var activityState: MudActivityState?
+    public var serverSettings: [String: String] = [:]
+    public var keepScreenAwake: Bool = true {
+        didSet {
+            UserDefaults.standard.set(keepScreenAwake, forKey: keepAwakeKey)
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
+        }
+    }
+
+    // MARK: - 房间、出口、实体、地图、战斗日志与招式栏
+
+    public var roomPath: String = ""
+    public var roomName: String = "初入江湖"
+    public var roomRawDesc: String = ""
+    public var roomCommands: [MudCommandButton] = []
+    public var roomInlineCommands: [MudInlineCommand] = []
+    public var roomExits: [String: String] = [:] // dir -> roomName
+    public var roomEntities: [MudRoomEntity] = []
+    public var activeEntitySheet: MudEntityDetail?
+
+    public var logLines: [MudLogLine] = []
+    private var nextLogId: Int = 1
+    public var latestContextCommands: [MudCommandButton] = []
+    public var forgeConsoleLines: [MudLogLine] = []
+
+    public var generalActions: [MudCommandButton] = []
+    public var combatSkillSlots: [MudSkillActionSlot] = []
+    public var quickItemSlots: [MudSkillActionSlot] = []
+
+    public var areaMapPath: String = ""
+    public var areaMapNodes: [MudMapNode] = []
+
+    public var chatMessages: [MudChatMessage] = []
+    public var unreadChatCount: Int = 0
+    public var activeWarnToast: MudWarnToast?
+
+    // MARK: - 行囊、穿戴、随从背包、仓库/商店、拍卖行、商城
+
+    public var packItems: [MudPackItem] = []
+    public var equippedSlots: [Int: MudEquippedSlotItem] = [:]
+    public var copperMoney: Int = 0
+    public var activeEqGroup: Int = 0
+    public var maxPackCapacity: Int = 50
+    public var inspectedPackItem: MudInspectItemDetail?
+
+    public var followerPackOwnerId: String?
+    public var followerPackOwnerName: String = ""
+    public var followerPackItems: [MudPackItem] = []
+    public var followerEquippedSlots: [Int: MudEquippedSlotItem] = [:]
+
+    public var vendorTitle: String = "商铺"
+    public var vendorSellerId: String?
+    public var vendorItems: [MudVendorEntry] = []
+    public var vendorCurrencyHint: String?
+
+    public var warehouseItems: [MudPackItem] = []
+    public var warehouseUsedCount: Int = 0
+    public var warehouseMaxCount: Int = 50
+
+    public var auctionItems: [MudAuctionEntry] = []
+
+    public var mallCopper: Int = 0
+    public var mallYuanbao: Int = 0
+    public var mallActScore: Int = 0
+    public var mallTabs: [[MudMallEntry]] = [[], [], []]
+
+    // MARK: - 属性、武学、师父、书架
+
+    public var myScore = MudCharacterScore()
+    public var followerScore: MudCharacterScore?
+    public var skillLimit: Int = 0
+    public var activeSkillGroup: Int = 0
+    public var learnedSkills: [MudSkillEntry] = []
+    public var inspectedSkillDesc: (id: String, rawDesc: String)?
+    public var bookshelfItems: [MudBookEntry] = []
+
+    public var masterOrFollowerTitle: String = ""
+    public var activeMasterId: String?
+    public var activeFollowerSkillOwnerId: String?
+    public var masterSkills: [MudSkillEntry] = []
+
+    // MARK: - 历练、活动、信箱、社交、江湖快行、排行
+
+    public var tasks: [MudTaskEntry] = []
+    public var events: [MudEventEntry] = []
+    public var hasUnreadEventBadge: Bool = false
+
+    public var unreadMailCount: Int = 0
+    public var mailSummaries: [MudMailSummary] = []
+    public var selectedMailSenderId: String?
+    public var selectedMailThread: [MudMailDetailItem] = []
+
+    public var teamMembers: [(id: String, name: String)] = []
+    public var relationPartnerLabel: String?
+    public var relationMasterName: String?
+    public var relationFollowers: [MudFollowerWorkItem] = []
+
+    public var partyName: String?
+    public var partyLevel: Int = 0
+    public var partyNotice: String = ""
+    public var partyMembers: [MudPartyMember] = []
+    public var serverPartyList: [(name: String, count: Int)] = []
+
+    public var jhFamilies: [String] = []
+    public var jhDungeons: [String] = []
+    public var jhAreas: [String] = []
+    public var jhUnlockChapter: Int = 0
+    public var jhSelectedDetail: MudJhDetail?
+
+    public var leaderboardRows: [MudLeaderboardRow] = []
+    public var leaderboardSubInfo: String = ""
+
+    // MARK: - 初始化
+
+    public init() {
+        loadServerProfiles()
+        savedAccounts = KeychainVault.loadAccounts()
+        if UserDefaults.standard.object(forKey: keepAwakeKey) != nil {
+            keepScreenAwake = UserDefaults.standard.bool(forKey: keepAwakeKey)
+        }
+
+        wsClient.onPhaseChanged = { [weak self] phase in
+            self?.connectionPhase = phase
+        }
+        wsClient.onFrameReceived = { [weak self] text in
+            self?.handleInboundFrame(text)
+        }
+
+        automation.onSendCommand = { [weak self] cmd in
+            self?.sendCommand(cmd, fromAutomation: true)
+        }
+        automation.stateSnapshotProvider = { [weak self] in
+            guard let self else { return [:] }
+            let hpPct = Int(Double(self.playerHp) / Double(max(1, self.playerMaxHp)) * 100.0)
+            let mpPct = Int(Double(self.playerMp) / Double(max(1, self.playerMaxMp)) * 100.0)
+            return [
+                "playerId": self.playerId,
+                "roomName": self.roomName,
+                "roomPath": self.roomPath,
+                "hp": self.playerHp,
+                "maxHp": self.playerMaxHp,
+                "hpPercent": hpPct,
+                "mp": self.playerMp,
+                "maxMp": self.playerMaxMp,
+                "mpPercent": mpPct,
+                "inCombat": self.inCombat,
+                "isBusy": self.activityState != nil,
+                "npcs": self.roomEntities.filter { !$0.isPlayer }.map { ["id": $0.id, "name": $0.plainName] }
+            ]
+        }
+    }
+
+    public var currentProfile: MudServerProfile {
+        serverProfiles.first(where: { $0.id == selectedProfileId }) ?? .defaultPublic
+    }
+
+    // MARK: - 服务器档案管理
+
+    public func upsertServerProfile(_ profile: MudServerProfile) {
+        if let idx = serverProfiles.firstIndex(where: { $0.id == profile.id }) {
+            serverProfiles[idx] = profile
+        } else {
+            serverProfiles.append(profile)
+        }
+        selectedProfileId = profile.id
+        persistServerProfiles()
+    }
+
+    public func deleteServerProfile(id: String) {
+        guard serverProfiles.count > 1 else { return }
+        serverProfiles.removeAll { $0.id == id }
+        if !serverProfiles.contains(where: { $0.id == selectedProfileId }),
+           let first = serverProfiles.first {
+            selectedProfileId = first.id
+        }
+        persistServerProfiles()
+    }
+
+    private func loadServerProfiles() {
+        if let data = UserDefaults.standard.data(forKey: profilesKey),
+           let decoded = try? JSONDecoder().decode([MudServerProfile].self, from: data),
+           !decoded.isEmpty {
+            serverProfiles = decoded
+        } else {
+            serverProfiles = [.defaultPublic, .defaultLocal]
+        }
+        if let savedId = UserDefaults.standard.string(forKey: selectedProfileKey),
+           serverProfiles.contains(where: { $0.id == savedId }) {
+            selectedProfileId = savedId
+        } else if let first = serverProfiles.first {
+            selectedProfileId = first.id
+        }
+    }
+
+    private func persistServerProfiles() {
+        if let data = try? JSONEncoder().encode(serverProfiles) {
+            UserDefaults.standard.set(data, forKey: profilesKey)
+        }
+    }
+
+    // MARK: - 登录、选服、创角与多账号秒切
+
+    public func refreshServerNodes() async {
+        do {
+            let nodes = try await apiClient.fetchServers(baseURL: currentProfile.webBaseURL)
+            remoteNodes = nodes
+            if selectedRemoteNodeId == nil || !nodes.contains(where: { $0.id == selectedRemoteNodeId }) {
+                selectedRemoteNodeId = nodes.first(where: { $0.isdef == 1 })?.id ?? nodes.first?.id
+            }
+        } catch {
+            // 降级构建默认节点
+            if remoteNodes.isEmpty {
+                let host = URL(string: currentProfile.webBaseURL)?.host ?? "127.0.0.1"
+                remoteNodes = [MudRemoteServerNode(id: 100, name: "默认区服", ip: host, port: 31300, isdef: 1, istest: 0)]
+                selectedRemoteNodeId = 100
+            }
+        }
+    }
+
+    public func loginAndConnect(username: String, password: String, directRoleId: String? = nil) async {
+        let cleanUser = username.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanUser.isEmpty, !password.isEmpty else {
+            authErrorMessage = "请输入账号与密码"
+            return
+        }
+        isBusyLoadingAuth = true
+        authErrorMessage = nil
+        defer { isBusyLoadingAuth = false }
+
+        do {
+            if remoteNodes.isEmpty {
+                await refreshServerNodes()
+            }
+            let cert = try await apiClient.login(
+                username: cleanUser,
+                password: password,
+                baseURL: currentProfile.webBaseURL
+            )
+            activeUsername = cleanUser
+            activeCertU = cert.u
+            activeCertP = cert.p
+
+            let existing = savedAccounts.first(where: {
+                $0.serverProfileId == currentProfile.id && $0.username.lowercased() == cleanUser.lowercased()
+            })
+            let updatedAccount = SavedMudAccount(
+                username: cleanUser,
+                password: password,
+                serverProfileId: currentProfile.id,
+                sessionU: cert.u,
+                sessionP: cert.p,
+                lastRoleId: directRoleId ?? existing?.lastRoleId,
+                lastRoleName: existing?.lastRoleName,
+                updatedAt: Date()
+            )
+            KeychainVault.upsertAccount(updatedAccount)
+            savedAccounts = KeychainVault.loadAccounts()
+
+            guard let wsURL = resolveActiveWebSocketURL() else {
+                authErrorMessage = "无法解析游戏 WebSocket 地址，请检查服务器设置"
+                return
+            }
+            wsClient.connect(url: wsURL, u: cert.u, p: cert.p, roleIdForHotRelogin: directRoleId)
+        } catch {
+            authErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func quickSwitchAccount(_ account: SavedMudAccount, enterLastRoleDirectly: Bool) async {
+        if serverProfiles.contains(where: { $0.id == account.serverProfileId }) {
+            selectedProfileId = account.serverProfileId
+        }
+        automation.stopScript()
+        wsClient.disconnect()
+        resetRuntimeWorldState()
+        await loginAndConnect(
+            username: account.username,
+            password: account.password,
+            directRoleId: enterLastRoleDirectly ? account.lastRoleId : nil
+        )
+    }
+
+    public func enterWorld(with role: MudRoleSummary) {
+        playerName = role.name
+        wsClient.bindActiveRoleForHotRelogin(role.id)
+        if var acc = savedAccounts.first(where: {
+            $0.serverProfileId == currentProfile.id && $0.username.lowercased() == activeUsername.lowercased()
+        }) {
+            acc.lastRoleId = role.id
+            acc.lastRoleName = role.name
+            acc.updatedAt = Date()
+            KeychainVault.upsertAccount(acc)
+            savedAccounts = KeychainVault.loadAccounts()
+        }
+        sendCommand("login \(role.id)", fromAutomation: true)
+    }
+
+    public func createRole(name: String, gender: Int, str: Int, con: Int, dex: Int, intStat: Int) {
+        roleCreationError = nil
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard (2...5).contains(trimmed.count) else {
+            roleCreationError = "角色姓名需为 2~5 个汉字"
+            return
+        }
+        guard str + con + dex + intStat == 80,
+              [str, con, dex, intStat].allSatisfy({ (15...30).contains($0) }) else {
+            roleCreationError = "先天四维均需在 15~30 之间且总和等于 80"
+            return
+        }
+        sendCommand("createrole \(trimmed) \(gender) \(str) \(con) \(dex) \(intStat)", fromAutomation: true)
+    }
+
+    public func logoutToAuth() {
+        automation.stopScript()
+        wsClient.disconnect()
+        resetRuntimeWorldState()
+        UIApplication.shared.isIdleTimerDisabled = false
+        sessionStage = .unauthenticated
+    }
+
+    public func handleSceneBecameActive() {
+        UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
+        if sessionStage != .unauthenticated {
+            wsClient.resumeIfNeeded()
+        }
+    }
+
+    private func resolveActiveWebSocketURL() -> URL? {
+        let overrideStr = currentProfile.wsOverrideURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !overrideStr.isEmpty, let url = URL(string: overrideStr) {
+            return url
+        }
+        let node = remoteNodes.first(where: { $0.id == selectedRemoteNodeId }) ?? remoteNodes.first
+        if let node {
+            return node.resolvedWebSocketURL(from: currentProfile)
+        }
+        if let webURL = URL(string: currentProfile.webBaseURL), let host = webURL.host {
+            if webURL.scheme?.lowercased() == "https" {
+                return URL(string: "wss://\(host)/ws")
+            }
+            return URL(string: "ws://\(host):31300")
+        }
+        return nil
+    }
+
+    // MARK: - 发送指令统一入口
+
+    public func sendCommand(_ command: String, fromAutomation: Bool = false) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if trimmed == "__relogin__" {
+            Task {
+                if let acc = savedAccounts.first(where: { $0.username == activeUsername }) {
+                    await quickSwitchAccount(acc, enterLastRoleDirectly: true)
+                } else {
+                    logoutToAuth()
+                }
+            }
+            return
+        }
+        if !fromAutomation {
+            automation.recordOutgoingCommandIfNeeded(trimmed)
+        }
+        wsClient.send(trimmed)
+    }
+
+    /// 自制神兵安全一键题名（自动执行 `rename <id>` 并投递 2~6 纯汉字新名称）
+    public func renameCustomEquipment(itemId: String, newChineseName: String) {
+        let trimmed = newChineseName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let regex = try? NSRegularExpression(pattern: "^[\\u4e00-\\u9fa5]{2,6}$")
+        let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        guard regex?.firstMatch(in: trimmed, range: range) != nil else {
+            appendLogFrame("<HIR>神兵题名必须为 2~6 个纯汉字。</HIR>")
+            return
+        }
+        Task { @MainActor [weak self] in
+            self?.sendCommand("rename \(itemId)", fromAutomation: true)
+            try? await Task.sleep(nanoseconds: 140_000_000)
+            self?.sendCommand(trimmed, fromAutomation: true)
+        }
+    }
+
+    // MARK: - 入站数据帧路由（JSON5 结构包 vs 富文本日志流）
+
+    public func handleInboundFrame(_ rawFrame: String) {
+        let trimmed = rawFrame.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if trimmed.hasPrefix("{") || trimmed.hasPrefix("[") {
+            if let packet = try? JSON5Parser.parse(trimmed) {
+                routeStructuredPacket(packet)
+                return
+            }
+        }
+        appendLogFrame(rawFrame)
+    }
+
+    private func appendLogFrame(_ rawText: String, commands: [MudCommandButton] = []) {
+        let parsed = MudRichText.parse(rawText)
+        let cleanPlain = parsed.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        // 连续相同且无交互按钮的提示（如刷屏“这里不允许战斗。”“等级提升了！”）自动折叠计数 ×N
+        if commands.isEmpty,
+           parsed.inlineCommands.isEmpty,
+           parsed.dividerTitle == nil,
+           !cleanPlain.isEmpty,
+           let lastIdx = logLines.indices.last,
+           logLines[lastIdx].attachedCommands.isEmpty,
+           logLines[lastIdx].parsed.inlineCommands.isEmpty,
+           logLines[lastIdx].parsed.plainText.trimmingCharacters(in: .whitespacesAndNewlines) == cleanPlain {
+            logLines[lastIdx].repeatCount += 1
+            automation.evaluateIncomingLog(plainText: parsed.plainText)
+            return
+        }
+
+        let entry = MudLogLine(
+            id: nextLogId,
+            rawText: rawText,
+            parsed: parsed,
+            attachedCommands: commands,
+            timestamp: Date(),
+            repeatCount: 1
+        )
+        nextLogId += 1
+        logLines.append(entry)
+        if logLines.count > maxLogCapacity {
+            logLines.removeFirst(logLines.count - maxLogCapacity)
+        }
+
+        // 同步捕获洗练/熔炼控制台输出以便在锻造抽屉内实时展示
+        if parsed.plainText.contains("洗练") || parsed.plainText.contains("熔炼") || parsed.plainText.contains("词条") || parsed.plainText.contains("元晶") || parsed.plainText.contains("═══") {
+            forgeConsoleLines.append(entry)
+            if forgeConsoleLines.count > 24 {
+                forgeConsoleLines.removeFirst(forgeConsoleLines.count - 24)
+            }
+        }
+
+        automation.evaluateIncomingLog(plainText: parsed.plainText)
+    }
+
+    // MARK: - 26 类顶层数据包分发
+
+    private func routeStructuredPacket(_ data: MudJSONValue) {
+        let type = data["type"].stringValue
+        switch type {
+        case "roles":
+            let list = (data["roles"].array ?? []).compactMap { item -> MudRoleSummary? in
+                let id = item["id"].stringValue
+                guard !id.isEmpty else { return nil }
+                return MudRoleSummary(
+                    id: id,
+                    name: item["name"].stringValue,
+                    title: MudRichText.stripAllTags(item["title"].string ?? "普通百姓")
+                )
+            }
+            availableRoles = list
+            sessionStage = .roleSelection
+
+        case "login":
+            playerId = data["id"].stringValue
+            realmLevel = max(0, min(6, data["level"].intValue))
+            if let settingObj = data["setting"].object {
+                var dict: [String: String] = [:]
+                for (k, v) in settingObj {
+                    dict[k] = v.stringValue
+                }
+                serverSettings = dict
+            }
+            wsClient.bindActiveRoleForHotRelogin(playerId)
+            sessionStage = .inWorld
+            UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
+            // 初始化拉取动作栏、背包与基础属性
+            sendCommand("actions", fromAutomation: true)
+            sendCommand("pack", fromAutomation: true)
+            sendCommand("score", fromAutomation: true)
+
+        case "loginerror":
+            let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
+            authErrorMessage = msg
+            if sessionStage != .inWorld {
+                sessionStage = .unauthenticated
+            } else {
+                appendLogFrame("<HIR>\(msg)</HIR>")
+            }
+
+        case "regist":
+            roleCreationError = data["result"].string ?? "角色创建失败"
+
+        case "deleterole":
+            if data["result"].boolValue {
+                let removedId = data["id"].stringValue
+                availableRoles.removeAll { $0.id == removedId }
+            } else if let msg = data["message"].string {
+                roleCreationError = msg
+            }
+
+        case "levelup":
+            realmLevel = max(0, min(6, data["level"].intValue))
+            WuxiaHaptics.notify(.success)
+
+        case "cross":
+            let sid = data["sid"].stringValue
+            let pid = data["pid"].stringValue
+            if let url = resolveActiveWebSocketURL(), !sid.isEmpty, !pid.isEmpty {
+                wsClient.connect(url: url, u: activeCertU, p: activeCertP, roleIdForHotRelogin: pid, crossServerId: sid)
+            }
+
+        case "room":
+            roomPath = data["path"].stringValue
+            roomName = MudRichText.stripAllTags(data["name"].stringValue)
+            roomRawDesc = data["desc"].stringValue
+            let parsedDesc = MudRichText.parse(roomRawDesc)
+            roomInlineCommands = parsedDesc.inlineCommands
+            roomCommands = parseCommandButtons(data["commands"])
+
+        case "exits":
+            var map: [String: String] = [:]
+            if let dict = data["items"].object {
+                for (dir, targetName) in dict {
+                    map[dir] = MudRichText.stripAllTags(targetName.stringValue)
+                }
+            }
+            roomExits = map
+
+        case "items":
+            var entities: [MudRoomEntity] = []
+            for raw in data["items"].array ?? [] {
+                if let entity = parseRoomEntity(raw) {
+                    entities.append(entity)
+                    if entity.id == playerId {
+                        syncSelfVitalsFromEntity(entity)
+                    }
+                }
+            }
+            roomEntities = entities
+
+        case "itemadd":
+            if let entity = parseRoomEntity(data) {
+                if let idx = roomEntities.firstIndex(where: { $0.id == entity.id }) {
+                    roomEntities[idx] = entity
+                } else {
+                    roomEntities.append(entity)
+                }
+            }
+
+        case "itemremove":
+            let targetId = data["id"].stringValue
+            roomEntities.removeAll { $0.id == targetId }
+            if activeEntitySheet?.id == targetId {
+                activeEntitySheet = nil
+            }
+
+        case "item":
+            let targetId = data["id"].stringValue
+            let name = roomEntities.first(where: { $0.id == targetId })?.rawName ?? data["name"].string ?? "江湖人物"
+            activeEntitySheet = MudEntityDetail(
+                id: targetId,
+                rawName: name,
+                rawDesc: data["desc"].stringValue,
+                commands: parseCommandButtons(data["commands"])
+            )
+
+        case "cmds":
+            let cmds = parseCommandButtons(data["items"])
+            latestContextCommands = cmds
+            if !cmds.isEmpty {
+                appendLogFrame("<HIY>请选择下一步操作：</HIY>", commands: cmds)
+            }
+
+        case "sc":
+            let targetId = data["id"].stringValue
+            if targetId == playerId || playerId.isEmpty {
+                if let hp = data["hp"].int { playerHp = hp }
+                if let maxHp = data["max_hp"].int, maxHp > 0 { playerMaxHp = maxHp }
+                if let mp = data["mp"].int { playerMp = mp }
+                if let maxMp = data["max_mp"].int, maxMp > 0 { playerMaxMp = maxMp }
+            }
+            if let idx = roomEntities.firstIndex(where: { $0.id == targetId }) {
+                if let hp = data["hp"].int { roomEntities[idx].hp = hp }
+                if let maxHp = data["max_hp"].int, maxHp > 0 { roomEntities[idx].maxHp = maxHp }
+                if let mp = data["mp"].int { roomEntities[idx].mp = mp }
+                if let maxMp = data["max_mp"].int, maxMp > 0 { roomEntities[idx].maxMp = maxMp }
+            }
+
+        case "status":
+            applyBuffMutation(data)
+
+        case "combat":
+            if data["start"].boolValue {
+                inCombat = true
+                WuxiaHaptics.mediumImpact()
+            } else if data["end"].boolValue {
+                inCombat = false
+            }
+
+        case "actions":
+            generalActions = parseCommandButtons(data["actions"])
+            updateCombatSkills(from: data["skills"])
+
+        case "perform":
+            if data["refresh"].boolValue {
+                sendCommand("actions", fromAutomation: true)
+            } else {
+                updateCombatSkills(from: data["skills"])
+            }
+
+        case "dispfm":
+            applySkillCooldown(data)
+
+        case "changepfm":
+            let sid = normalizeSkillActionId(data["id"].stringValue)
+            let deltaMs = data["time"].intValue
+            if let idx = combatSkillSlots.firstIndex(where: { $0.id == sid }),
+               let curEnd = combatSkillSlots[idx].cooldownEndAt {
+                combatSkillSlots[idx].cooldownEndAt = curEnd.addingTimeInterval(Double(deltaMs) / 1000.0)
+            }
+
+        case "clearDistime":
+            let sid = normalizeSkillActionId(data["id"].stringValue)
+            if sid.isEmpty || sid == "all" {
+                for idx in combatSkillSlots.indices {
+                    combatSkillSlots[idx].cooldownEndAt = nil
+                }
+            } else if let idx = combatSkillSlots.firstIndex(where: { $0.id == sid }) {
+                combatSkillSlots[idx].cooldownEndAt = nil
+            }
+
+        case "addAction":
+            let itemId = data["id"].stringValue
+            guard !itemId.isEmpty else { break }
+            let rawName = data["name"].stringValue
+            let slot = MudSkillActionSlot(
+                id: itemId,
+                rawName: rawName,
+                plainName: MudRichText.stripAllTags(rawName),
+                baseCooldownMs: data["distime"].intValue,
+                cooldownEndAt: nil,
+                cooldownTotalMs: max(500, data["distime"].intValue),
+                isQuickItem: true
+            )
+            if let idx = quickItemSlots.firstIndex(where: { $0.id == itemId }) {
+                quickItemSlots[idx] = slot
+            } else {
+                quickItemSlots.append(slot)
+            }
+
+        case "removeAction":
+            let itemId = data["id"].stringValue
+            quickItemSlots.removeAll { $0.id == itemId }
+
+        case "disobj":
+            let itemId = data["id"].stringValue
+            if data["remove"].boolValue {
+                quickItemSlots.removeAll { $0.id == itemId }
+            } else if let idx = quickItemSlots.firstIndex(where: { $0.id == itemId }) {
+                let timeMs = data["time"].intValue
+                if timeMs > 0 {
+                    quickItemSlots[idx].cooldownTotalMs = max(timeMs, quickItemSlots[idx].baseCooldownMs)
+                    quickItemSlots[idx].cooldownEndAt = Date().addingTimeInterval(Double(timeMs) / 1000.0)
+                }
+            }
+
+        case "state":
+            if let stateTitle = data["state"].string, !stateTitle.isEmpty {
+                var descs: [String] = []
+                if let arr = data["desc"].array {
+                    descs = arr.compactMap { $0.string }
+                } else if let single = data["desc"].string, !single.isEmpty {
+                    descs = [single]
+                }
+                activityState = MudActivityState(
+                    title: MudRichText.stripAllTags(stateTitle),
+                    descriptions: descs,
+                    noStop: data["no_stop"].boolValue,
+                    commands: parseCommandButtons(data["commands"])
+                )
+            } else {
+                activityState = nil
+            }
+
+        case "die":
+            if data["relive"].boolValue {
+                isDead = false
+                deathReliveCommands = []
+            } else {
+                isDead = true
+                let cmds = parseCommandButtons(data["commands"])
+                deathReliveCommands = cmds.isEmpty
+                    ? [MudCommandButton(name: "去武庙复活", cmd: "relive")]
+                    : cmds
+                WuxiaHaptics.notify(.warning)
+            }
+
+        case "warn":
+            activeWarnToast = MudWarnToast(
+                rawContent: data["content"].stringValue,
+                commands: parseCommandButtons(data["cmds"])
+            )
+            WuxiaHaptics.notify(.warning)
+
+        case "msg":
+            let chat = MudChatMessage(
+                channel: data["ch"].string ?? "chat",
+                senderName: data["name"].stringValue,
+                senderUid: data["uid"].stringValue,
+                rawContent: data["content"].stringValue,
+                realmLevel: data["lv"].intValue,
+                familyName: data["fam"].stringValue,
+                timestamp: Date()
+            )
+            chatMessages.append(chat)
+            if chatMessages.count > 200 {
+                chatMessages.removeFirst(chatMessages.count - 200)
+            }
+            unreadChatCount += 1
+
+        case "map":
+            areaMapPath = data["path"].stringValue
+            areaMapNodes = (data["map"].array ?? []).map { item in
+                let pos = item["p"].array ?? []
+                return MudMapNode(
+                    id: item["id"].intValue,
+                    rawName: item["n"].stringValue,
+                    plainName: MudRichText.stripAllTags(item["n"].stringValue),
+                    x: pos.count > 0 ? pos[0].intValue : 0,
+                    y: pos.count > 1 ? pos[1].intValue : 0,
+                    exits: (item["exits"].array ?? []).compactMap { $0.string }
+                )
+            }
+
+        case "updatemap":
+            let nodeId = data["id"].intValue
+            let pos = data["p"].array ?? []
+            let node = MudMapNode(
+                id: nodeId,
+                rawName: data["n"].stringValue,
+                plainName: MudRichText.stripAllTags(data["n"].stringValue),
+                x: pos.count > 0 ? pos[0].intValue : 0,
+                y: pos.count > 1 ? pos[1].intValue : 0,
+                exits: (data["exits"].array ?? []).compactMap { $0.string }
+            )
+            if let idx = areaMapNodes.firstIndex(where: { $0.id == nodeId }) {
+                areaMapNodes[idx] = node
+            } else {
+                areaMapNodes.append(node)
+            }
+
+        case "pm":
+            handleAuctionDialog(data)
+
+        case "reload_pack":
+            sendCommand("pack", fromAutomation: true)
+
+        case "dialog":
+            handleDialogPacket(data)
+
+        default:
+            break
+        }
+    }
+
+    // MARK: - 18 类 `dialog` 子协议分发
+
+    private func handleDialogPacket(_ data: MudJSONValue) {
+        let dialogName = data["dialog"].stringValue
+        switch dialogName {
+        case "pack":
+            handlePackDialog(data, isFollower: false)
+        case "pack2":
+            handlePackDialog(data, isFollower: true)
+        case "list":
+            handleListDialog(data)
+        case "pm":
+            handleAuctionDialog(data)
+        case "shop":
+            handleMallShopDialog(data)
+        case "score":
+            handleScoreDialog(data)
+        case "skills":
+            handleSkillsDialog(data, isMasterMode: false)
+        case "master":
+            handleSkillsDialog(data, isMasterMode: true)
+        case "tasks":
+            tasks = (data["items"].array ?? []).compactMap { item in
+                let id = item["id"].stringValue
+                guard !id.isEmpty else { return nil }
+                let rawTitle = item["title"].stringValue
+                return MudTaskEntry(
+                    id: id,
+                    rawTitle: rawTitle,
+                    plainTitle: MudRichText.stripAllTags(rawTitle),
+                    rawDesc: item["desc"].stringValue,
+                    state: item["state"].int ?? 1
+                )
+            }
+        case "events":
+            if data["finish"].boolValue {
+                hasUnreadEventBadge = true
+            }
+            if let arr = data["items"].array {
+                hasUnreadEventBadge = false
+                events = arr.compactMap { tuple in
+                    guard let cols = tuple.array, cols.count >= 3 else { return nil }
+                    return MudEventEntry(
+                        id: cols[0].stringValue,
+                        rawTitle: cols[1].stringValue,
+                        rawDesc: cols[2].stringValue,
+                        grade: cols.count > 3 ? cols[3].intValue : 0,
+                        endTimeMs: cols.count > 4 ? cols[4].intValue : 0,
+                        buttonLabel: cols.count > 5 ? cols[5].stringValue : "领取"
+                    )
+                }
+            }
+        case "message":
+            handleMailMessageDialog(data)
+        case "team":
+            if data["dismiss"].boolValue {
+                teamMembers = []
+            } else if let rem = data["remove"].string {
+                teamMembers.removeAll { $0.id == rem }
+            } else if let arr = data["items"].array {
+                teamMembers = arr.map { ($0["id"].stringValue, MudRichText.stripAllTags($0["name"].stringValue)) }
+            }
+        case "relation":
+            handleRelationDialog(data)
+        case "party":
+            handlePartyDialog(data)
+        case "jh":
+            handleJhDialog(data)
+        case "stats":
+            handleStatsDialog(data)
+        default:
+            break
+        }
+    }
+
+    // MARK: - 背包与穿戴增量同步
+
+    private func handlePackDialog(_ data: MudJSONValue, isFollower: Bool) {
+        if data["refresh"].boolValue {
+            sendCommand("pack", fromAutomation: true)
+            return
+        }
+        if isFollower {
+            if let fid = data["id"].string, let fname = data["name"].string, data["items"].array != nil {
+                followerPackOwnerId = fid
+                followerPackOwnerName = MudRichText.stripAllTags(fname)
+            }
+        }
+
+        // 物品详情 / 精炼 / 镶嵌子状态
+        if let inspectId = data["id"].string, data["desc"].string != nil {
+            inspectedPackItem = MudInspectItemDetail(
+                id: inspectId,
+                fromSource: data["from"].string ?? "item",
+                rawDesc: data["desc"].stringValue,
+                commands: parseCommandButtons(data["commands"]),
+                jinglianDesc: nil,
+                xiangqianDesc: nil,
+                inlayStones: []
+            )
+            return
+        }
+        if let jlId = data["id"].string, let jlDesc = data["jldesc"].string {
+            if inspectedPackItem?.id == jlId {
+                inspectedPackItem?.jinglianDesc = jlDesc
+            } else {
+                inspectedPackItem = MudInspectItemDetail(
+                    id: jlId, fromSource: "item", rawDesc: jlDesc, commands: [], jinglianDesc: jlDesc, xiangqianDesc: nil, inlayStones: []
+                )
+            }
+            return
+        }
+        if let xqId = data["id"].string, let xqDesc = data["xqdesc"].string {
+            let stones = (data["stones"].array ?? []).map {
+                MudCommandButton(name: MudRichText.stripAllTags($0["name"].stringValue), cmd: $0["id"].stringValue)
+            }
+            if inspectedPackItem?.id == xqId {
+                inspectedPackItem?.xiangqianDesc = xqDesc
+                inspectedPackItem?.inlayStones = stones
+            } else {
+                inspectedPackItem = MudInspectItemDetail(
+                    id: xqId, fromSource: "item", rawDesc: xqDesc, commands: [], jinglianDesc: nil, xiangqianDesc: xqDesc, inlayStones: stones
+                )
+            }
+            return
+        }
+
+        // 全量加载
+        if let itemsArr = data["items"].array {
+            let parsedItems = itemsArr.compactMap { $0.array }.compactMap(MudPackItem.fromTuple)
+            var parsedEqs: [Int: MudEquippedSlotItem] = [:]
+            if let eqsArr = data["eqs"].array {
+                for (slotIdx, eqVal) in eqsArr.enumerated() {
+                    if let tuple = eqVal.array, tuple.count >= 2 {
+                        let rawName = tuple[0].stringValue
+                        let eqId = tuple[1].stringValue
+                        if !eqId.isEmpty {
+                            parsedEqs[slotIdx] = MudEquippedSlotItem(
+                                slotIndex: slotIdx,
+                                id: eqId,
+                                rawName: rawName,
+                                plainName: MudRichText.stripAllTags(rawName),
+                                grade: tuple.count > 2 ? tuple[2].intValue : 0,
+                                canUse: tuple.count > 3 ? tuple[3].boolValue : false,
+                                isLocked: tuple.count > 4 ? tuple[4].boolValue : false
+                            )
+                        }
+                    }
+                }
+            }
+            if isFollower {
+                followerPackItems = parsedItems
+                followerEquippedSlots = parsedEqs
+            } else {
+                packItems = parsedItems
+                equippedSlots = parsedEqs
+                if let m = data["money"].int { copperMoney = m }
+                if let eg = data["eq_group"].int { activeEqGroup = eg }
+                if let maxC = data["max_item_count"].int { maxPackCapacity = maxC }
+            }
+            return
+        }
+
+        // 增量同步（仅主背包或随从背包）
+        if !isFollower {
+            if let m = data["money"].int { copperMoney = m }
+            if let eg = data["eq_group"].int { activeEqGroup = eg }
+            if let maxC = data["max_item_count"].int { maxPackCapacity = maxC }
+        }
+
+        // 穿戴 / 卸下增量
+        if let eqSlot = data["eq"].int, let itemId = data["id"].string {
+            var items = isFollower ? followerPackItems : packItems
+            var eqs = isFollower ? followerEquippedSlots : equippedSlots
+            if let idx = items.firstIndex(where: { $0.id == itemId }) {
+                let item = items.remove(at: idx)
+                eqs[eqSlot] = MudEquippedSlotItem(
+                    slotIndex: eqSlot,
+                    id: item.id,
+                    rawName: item.rawName,
+                    plainName: item.plainName,
+                    grade: item.grade,
+                    canUse: item.canUse,
+                    isLocked: item.isLocked
+                )
+            }
+            if isFollower {
+                followerPackItems = items; followerEquippedSlots = eqs
+            } else {
+                packItems = items; equippedSlots = eqs
+            }
+            return
+        }
+
+        if let uneqSlot = data["uneq"].int {
+            if isFollower {
+                followerEquippedSlots.removeValue(forKey: uneqSlot)
+            } else {
+                equippedSlots.removeValue(forKey: uneqSlot)
+                sendCommand("pack", fromAutomation: true)
+            }
+            return
+        }
+
+        if let targetId = data["id"].string {
+            var items = isFollower ? followerPackItems : packItems
+            var eqs = isFollower ? followerEquippedSlots : equippedSlots
+
+            if let remCount = data["remove"].int {
+                if let idx = items.firstIndex(where: { $0.id == targetId }) {
+                    items[idx].count -= remCount
+                    if items[idx].count <= 0 {
+                        items.remove(at: idx)
+                    }
+                }
+            } else if let lockedVal = data["locked"].int, data["name"].string == nil {
+                let locked = lockedVal != 0
+                if let idx = items.firstIndex(where: { $0.id == targetId }) {
+                    items[idx].isLocked = locked
+                }
+                for (k, v) in eqs where v.id == targetId {
+                    var copy = v
+                    copy.isLocked = locked
+                    eqs[k] = copy
+                }
+            } else if let rawName = data["name"].string {
+                let count = data["count"].int ?? 1
+                if let idx = items.firstIndex(where: { $0.id == targetId }) {
+                    items[idx].rawName = rawName
+                    items[idx].plainName = MudRichText.stripAllTags(rawName)
+                    items[idx].count = count
+                    if let l = data["locked"].bool { items[idx].isLocked = l }
+                } else {
+                    let tuple: [MudJSONValue] = [
+                        .string(rawName),
+                        .string(targetId),
+                        .int(count),
+                        data["grade"],
+                        data["unit"],
+                        data["value"],
+                        data["can_eq"],
+                        data["can_use"],
+                        data["can_study"],
+                        data["can_open"],
+                        data["can_combine"],
+                        data["locked"],
+                        data["otype"],
+                        data["is_custom"]
+                    ]
+                    if let added = MudPackItem.fromTuple(tuple) {
+                        items.insert(added, at: 0)
+                    }
+                }
+            }
+
+            if isFollower {
+                followerPackItems = items; followerEquippedSlots = eqs
+            } else {
+                packItems = items; equippedSlots = eqs
+            }
+        }
+    }
+
+    // MARK: - 商店 / 仓库 / 拍卖 / 商城 / 属性 / 武学 / 信箱 / 社交 / 江湖 / 排行
+
+    private func handleListDialog(_ data: MudJSONValue) {
+        if let inspectId = data["id"].string, let desc = data["desc"].string {
+            inspectedPackItem = MudInspectItemDetail(
+                id: inspectId,
+                fromSource: data["from"].string ?? (vendorSellerId ?? "store"),
+                rawDesc: desc,
+                commands: parseCommandButtons(data["commands"]),
+                jinglianDesc: nil,
+                xiangqianDesc: nil,
+                inlayStones: []
+            )
+            return
+        }
+
+        if let sellArr = data["selllist"].array {
+            vendorTitle = MudRichText.stripAllTags(data["title"].string ?? "商铺")
+            vendorSellerId = data["seller"].string
+            if let jg = data["jungong"].int {
+                vendorCurrencyHint = "当前襄阳军功：\(jg)"
+            } else if let gj = data["gongji"].int {
+                vendorCurrencyHint = "当前门派功绩：\(gj)"
+            } else if let mv = data["mvalue"].int, let mt = data["mtype"].string {
+                vendorCurrencyHint = "当前\(mt)：\(mv)"
+            } else {
+                vendorCurrencyHint = nil
+            }
+            vendorItems = sellArr.compactMap { row -> MudVendorEntry? in
+                guard let cols = row.array, cols.count >= 2 else { return nil }
+                let rawName = cols[0].stringValue
+                return MudVendorEntry(
+                    id: cols[1].stringValue,
+                    rawName: rawName,
+                    plainName: MudRichText.stripAllTags(rawName),
+                    stockCount: cols.count > 2 ? cols[2].intValue : -1,
+                    grade: cols.count > 3 ? cols[3].intValue : 0,
+                    unit: cols.count > 4 ? (cols[4].string ?? "件") : "件",
+                    price: cols.count > 5 ? cols[5].intValue : 0
+                )
+            }
+            selectedTab = .pack
+        } else if let storeArr = data["stores"].array {
+            warehouseItems = storeArr.compactMap { $0.array }.compactMap(MudPackItem.fromTuple)
+            if let sum = data["sum"].int { warehouseUsedCount = sum }
+            if let maxS = data["max_store_count"].int { warehouseMaxCount = maxS }
+        }
+    }
+
+    private func handleAuctionDialog(_ data: MudJSONValue) {
+        if data["action"].string == "refresh" {
+            sendCommand("pm list", fromAutomation: true)
+            return
+        }
+        let now = Date()
+        if let listArr = data["list"].array {
+            auctionItems = listArr.compactMap { row -> MudAuctionEntry? in
+                guard let cols = row.array, cols.count >= 4 else { return nil }
+                let rawName = cols[1].stringValue
+                let remainMs = max(0, cols[3].intValue)
+                let bidder = cols.count > 4 ? cols[4].string : nil
+                return MudAuctionEntry(
+                    id: cols[0].stringValue,
+                    rawName: rawName,
+                    plainName: MudRichText.stripAllTags(rawName),
+                    currentPriceCopper: cols[2].intValue,
+                    expireAt: now.addingTimeInterval(Double(remainMs) / 1000.0),
+                    currentBidder: (bidder?.isEmpty ?? true) ? nil : bidder
+                )
+            }
+        } else if let cols = data["item"].array, cols.count >= 4 {
+            let id = cols[0].stringValue
+            let rawName = cols[1].stringValue
+            let entry = MudAuctionEntry(
+                id: id,
+                rawName: rawName,
+                plainName: MudRichText.stripAllTags(rawName),
+                currentPriceCopper: cols[2].intValue,
+                expireAt: now.addingTimeInterval(Double(max(0, cols[3].intValue)) / 1000.0),
+                currentBidder: cols.count > 4 ? cols[4].string : nil
+            )
+            if let idx = auctionItems.firstIndex(where: { $0.id == id }) {
+                auctionItems[idx] = entry
+            } else {
+                auctionItems.insert(entry, at: 0)
+            }
+        }
+    }
+
+    private func handleMallShopDialog(_ data: MudJSONValue) {
+        if let moneyArr = data["money"].array {
+            if moneyArr.count > 0 { mallCopper = moneyArr[0].intValue }
+            if moneyArr.count > 1 { mallYuanbao = moneyArr[1].intValue }
+            if moneyArr.count > 2 { mallActScore = moneyArr[2].intValue }
+        }
+        if let lists = data["selllist"].array {
+            var tabs: [[MudMallEntry]] = []
+            for (tabIdx, tabVal) in lists.enumerated() {
+                let entries = (tabVal.array ?? []).compactMap { row -> MudMallEntry? in
+                    guard let cols = row.array, cols.count >= 4 else { return nil }
+                    let rawName = cols[1].stringValue
+                    return MudMallEntry(
+                        id: cols[0].stringValue,
+                        tabIndex: tabIdx,
+                        rawName: rawName,
+                        plainName: MudRichText.stripAllTags(rawName),
+                        rawDesc: cols[2].stringValue,
+                        price: cols[3].intValue,
+                        grade: cols.count > 4 ? cols[4].intValue : 0,
+                        discount: cols.count > 5 ? cols[5].intValue : 10,
+                        limitCount: cols.count > 6 ? cols[6].int : nil,
+                        boughtCount: cols.count > 7 ? cols[7].int : nil
+                    )
+                }
+                tabs.append(entries)
+            }
+            while tabs.count < 3 { tabs.append([]) }
+            mallTabs = tabs
+        }
+    }
+
+    private func handleScoreDialog(_ data: MudJSONValue) {
+        let targetId = data["id"].string ?? playerId
+        let isSelf = targetId.isEmpty || targetId == playerId || playerId.isEmpty
+        var target = isSelf ? myScore : (followerScore ?? MudCharacterScore())
+        target.id = targetId
+
+        if let titlesArr = data["titles"].array {
+            target.titles = titlesArr.map {
+                (MudRichText.stripAllTags($0["title"].stringValue), $0["use"].boolValue)
+            }
+        } else if data["add_sh"].string != nil || data["study_per"].string != nil {
+            target.addSh = data["add_sh"].string ?? target.addSh
+            target.diffFy = data["diff_fy"].string ?? target.diffFy
+            target.addBj = data["add_bj"].string ?? target.addBj
+            target.diffSh = data["diff_sh"].string ?? target.diffSh
+            target.diffBj = data["diff_bj"].string ?? target.diffBj
+            target.releaseTime = data["releasetime"].string ?? target.releaseTime
+            target.busy = data["busy"].string ?? target.busy
+            target.diffBusy = data["diff_busy"].string ?? target.diffBusy
+            target.distime = data["distime"].string ?? target.distime
+            target.expendMp = data["expend_mp"].string ?? target.expendMp
+            target.downsidePer = data["downside_per"].string ?? target.downsidePer
+            target.dazuoPer = data["dazuo_per"].string ?? target.dazuoPer
+            target.studyPer = data["study_per"].string ?? target.studyPer
+            target.lianxiPer = data["lianxi_per"].string ?? target.lianxiPer
+        } else if data["name"].string != nil {
+            target.name = MudRichText.stripAllTags(data["name"].stringValue)
+            target.gender = data["gender"].string ?? target.gender
+            target.level = max(0, min(6, data["level"].int ?? target.level))
+            target.age = MudRichText.stripAllTags(data["age"].stringValue)
+            target.exp = data["exp"].intValue
+            target.pot = data["pot"].intValue
+            target.hp = data["hp"].int ?? target.hp
+            target.maxHp = max(1, data["max_hp"].int ?? target.maxHp)
+            target.mp = data["mp"].int ?? target.mp
+            target.maxMp = max(1, data["max_mp"].int ?? target.maxMp)
+            target.limitMp = data["limit_mp"].intValue
+            target.jingli = data["jingli"].intValue
+
+            target.str = data["str"].intValue
+            target.strAdd = data["str_add"].intValue
+            target.con = data["con"].intValue
+            target.conAdd = data["con_add"].intValue
+            target.dex = data["dex"].intValue
+            target.dexAdd = data["dex_add"].intValue
+            target.intStat = data["int"].intValue
+            target.intAdd = data["int_add"].intValue
+            target.per = data["per"].intValue
+
+            target.gj = data["gj"].intValue
+            target.fy = data["fy"].intValue
+            target.mz = data["mz"].intValue
+            target.ds = data["ds"].intValue
+            target.zj = data["zj"].intValue
+            target.bj = data["bj"].stringValue
+            target.gjsd = data["gjsd"].stringValue
+
+            target.family = MudRichText.stripAllTags(data["family"].string ?? "无门无派")
+            target.master = MudRichText.stripAllTags(data["master"].string ?? "无")
+            target.gongji = data["gongji"].intValue
+
+            if isSelf {
+                playerName = target.name
+                realmLevel = target.level
+                playerHp = target.hp
+                playerMaxHp = target.maxHp
+                playerMp = target.mp
+                playerMaxMp = target.maxMp
+            }
+        }
+
+        if isSelf {
+            myScore = target
+        } else {
+            followerScore = target
+        }
+    }
+
+    private func handleSkillsDialog(_ data: MudJSONValue, isMasterMode: Bool) {
+        if let desc = data["desc"].string, let sid = data["id"].string {
+            inspectedSkillDesc = (sid, desc)
+            return
+        }
+        if let booksArr = data["books"].array {
+            bookshelfItems = booksArr.enumerated().compactMap { idx, val in
+                guard let cols = val.array, !cols.isEmpty else { return nil }
+                let raw = cols[0].stringValue
+                return MudBookEntry(
+                    index: idx,
+                    rawName: raw,
+                    plainName: MudRichText.stripAllTags(raw),
+                    grade: cols.count > 1 ? cols[1].intValue : 0
+                )
+            }
+            return
+        }
+
+        if let lim = data["limit"].int { skillLimit = lim }
+        if let skg = data["sk_group"].int { activeSkillGroup = skg }
+
+        if isMasterMode {
+            masterOrFollowerTitle = MudRichText.stripAllTags(data["title"].string ?? "请教武学")
+            activeMasterId = data["master"].string
+            activeFollowerSkillOwnerId = data["follower"].string
+            if let arr = data["items"].array {
+                masterSkills = arr.compactMap(parseSkillEntry)
+            }
+            selectedTab = .martial
+            return
+        }
+
+        if let arr = data["items"].array {
+            learnedSkills = arr.compactMap(parseSkillEntry)
+            return
+        }
+        if let single = data["item"].object, let parsed = parseSkillEntry(.object(single)) {
+            if let idx = learnedSkills.firstIndex(where: { $0.id == parsed.id }) {
+                learnedSkills[idx] = parsed
+            } else {
+                learnedSkills.append(parsed)
+            }
+            return
+        }
+        if let removeId = data["remove"].string {
+            learnedSkills.removeAll { $0.id == removeId }
+            return
+        }
+        if let sid = data["id"].string {
+            if let idx = learnedSkills.firstIndex(where: { $0.id == sid }) {
+                if let lv = data["level"].int { learnedSkills[idx].level = lv }
+                if let exp = data["exp"].int { learnedSkills[idx].expPercent = exp }
+                if !data["enable"].isNull {
+                    let en = data["enable"].stringValue
+                    learnedSkills[idx].enabledSkillId = (en.isEmpty || en == "none" || en == "false") ? nil : en
+                }
+            }
+        }
+    }
+
+    private func handleMailMessageDialog(_ data: MudJSONValue) {
+        if let unread = data["unRead"].int {
+            unreadMailCount = unread
+        }
+        if let list = data["messages"].array {
+            mailSummaries = list.map {
+                MudMailSummary(
+                    id: $0["id"].stringValue,
+                    senderName: MudRichText.stripAllTags($0["name"].stringValue),
+                    latestContent: MudRichText.stripAllTags($0["content"].stringValue),
+                    timeText: $0["time"].stringValue
+                )
+            }
+        }
+        if let push = data["message"].object {
+            let senderId = push["id"]?.stringValue ?? "system"
+            let summary = MudMailSummary(
+                id: senderId,
+                senderName: MudRichText.stripAllTags(push["name"]?.stringValue ?? "系统飞鸽"),
+                latestContent: MudRichText.stripAllTags(push["content"]?.stringValue ?? ""),
+                timeText: push["time"]?.stringValue ?? ""
+            )
+            mailSummaries.removeAll { $0.id == senderId }
+            mailSummaries.insert(summary, at: 0)
+            unreadMailCount += 1
+        }
+        if let threadItems = data["items"].array, let senderId = data["id"].string {
+            selectedMailSenderId = senderId
+            selectedMailThread = threadItems.map { item in
+                let attaches = (item["attach"].array ?? []).map { MudRichText.stripAllTags($0["name"].stringValue) }
+                return MudMailDetailItem(
+                    index: item["index"].intValue,
+                    rawContent: item["content"].stringValue,
+                    timeText: item["time"].stringValue,
+                    attachmentNames: attaches,
+                    isReceived: item["rec"].boolValue
+                )
+            }
+        }
+        if let recSender = data["receive"].string {
+            if selectedMailSenderId == recSender {
+                if let idx = data["index"].int {
+                    if let pos = selectedMailThread.firstIndex(where: { $0.index == idx }) {
+                        selectedMailThread[pos].isReceived = true
+                    }
+                } else {
+                    for pos in selectedMailThread.indices {
+                        selectedMailThread[pos].isReceived = true
+                    }
+                }
+            }
+        }
+    }
+
+    private func handleRelationDialog(_ data: MudJSONValue) {
+        if let w = data["wife"].string, !w.isEmpty {
+            relationPartnerLabel = "妻子：\(MudRichText.stripAllTags(w))"
+        } else if let h = data["husband"].string, !h.isEmpty {
+            relationPartnerLabel = "夫君：\(MudRichText.stripAllTags(h))"
+        } else {
+            relationPartnerLabel = nil
+        }
+        if let sf = data["shifu"].string, !sf.isEmpty {
+            relationMasterName = MudRichText.stripAllTags(sf)
+        }
+        if let flsArr = data["fls"].array {
+            relationFollowers = flsArr.compactMap { row in
+                guard let cols = row.array, cols.count >= 2 else { return nil }
+                return MudFollowerWorkItem(
+                    id: cols[1].stringValue,
+                    name: MudRichText.stripAllTags(cols[0].stringValue),
+                    workTitle: cols.count > 2 ? MudRichText.stripAllTags(cols[2].string ?? "空闲") : "空闲",
+                    elapsedMs: cols.count > 3 ? cols[3].intValue : 0
+                )
+            }
+        }
+    }
+
+    private func handlePartyDialog(_ data: MudJSONValue) {
+        if let listArr = data["list"].array {
+            serverPartyList = listArr.compactMap { row in
+                guard let cols = row.array, cols.count >= 2 else { return nil }
+                return (MudRichText.stripAllTags(cols[0].stringValue), cols[1].intValue)
+            }
+            return
+        }
+        if let name = data["name"].string, !name.isEmpty {
+            partyName = MudRichText.stripAllTags(name)
+            partyLevel = data["level"].intValue
+            partyNotice = data["notice"].stringValue
+            partyMembers = (data["roles"].array ?? []).map {
+                MudPartyMember(
+                    id: $0["id"].stringValue,
+                    name: MudRichText.stripAllTags($0["name"].stringValue),
+                    rankLevel: $0["level"].int ?? 1,
+                    contribution: $0["sc"].intValue,
+                    isOnline: $0["online"].boolValue
+                )
+            }
+        } else {
+            partyName = nil
+            partyMembers = []
+        }
+    }
+
+    private func handleJhDialog(_ data: MudJSONValue) {
+        if let fams = data["families"].array {
+            jhFamilies = fams.map { MudRichText.stripAllTags($0.stringValue) }
+        }
+        if let fbs = data["fbs"].array {
+            jhDungeons = fbs.map { MudRichText.stripAllTags($0.stringValue) }
+        }
+        if let areas = data["areas"].array {
+            jhAreas = areas.map { MudRichText.stripAllTags($0.stringValue) }
+        }
+        if let unl = data["unlock"].int {
+            jhUnlockChapter = unl
+        }
+        if let desc = data["desc"].string, let idx = data["index"].int {
+            let cat = jhSelectedDetail?.category ?? "fb"
+            let titleList: [String]
+            switch cat {
+            case "fam": titleList = jhFamilies
+            case "ar": titleList = jhAreas
+            default: titleList = jhDungeons
+            }
+            let title = (idx >= 0 && idx < titleList.count) ? titleList[idx] : "江湖秘境"
+            let actions = (data["actions"].array ?? []).compactMap { row -> MudCommandButton? in
+                guard let cols = row.array, cols.count >= 2 else { return nil }
+                return MudCommandButton(name: MudRichText.stripAllTags(cols[1].stringValue), cmd: cols[0].stringValue)
+            }
+            let statusLines = (data["status"].array ?? []).compactMap { row -> String? in
+                guard let cols = row.array, cols.count >= 2 else { return nil }
+                let cleared = cols[0].boolValue ? "已通关" : "未通关"
+                return "\(cleared) · \(MudRichText.stripAllTags(cols[1].stringValue))"
+            }
+            jhSelectedDetail = MudJhDetail(
+                category: cat,
+                index: idx,
+                title: title,
+                rawDesc: desc,
+                rawReward: data["reward"].stringValue,
+                staminaCost: data["sp"].int,
+                diffs: (data["diffs"].array ?? []).map { $0.intValue },
+                actions: actions,
+                statusLines: statusLines
+            )
+        }
+    }
+
+    private func handleStatsDialog(_ data: MudJSONValue) {
+        let sourceRows = data["scores"].array ?? data["tops"].array ?? data["weapons"].array ?? data["items"].array ?? []
+        leaderboardRows = sourceRows.enumerated().compactMap { idx, row in
+            guard let cols = row.array, cols.count >= 2 else { return nil }
+            let rawName = cols[0].stringValue
+            return MudLeaderboardRow(
+                rank: idx + 1,
+                rawName: rawName,
+                plainName: MudRichText.stripAllTags(rawName),
+                rawValue: cols[1].stringValue
+            )
+        }
+        if let sc = data["score"].string {
+            leaderboardSubInfo = MudRichText.stripAllTags(sc)
+        } else if let top = data["top"].int {
+            leaderboardSubInfo = top > 0 ? "当前门派排名：第 \(top) 位" : "暂未上榜"
+        } else {
+            leaderboardSubInfo = ""
+        }
+    }
+
+    // MARK: - 内部解析辅助
+
+    private func parseCommandButtons(_ val: MudJSONValue) -> [MudCommandButton] {
+        (val.array ?? []).compactMap { item in
+            let cmd = item["cmd"].stringValue
+            let name = MudRichText.stripAllTags(item["name"].stringValue)
+            guard !cmd.isEmpty, !name.isEmpty else { return nil }
+            return MudCommandButton(name: name, cmd: cmd)
+        }
+    }
+
+    private func parseRoomEntity(_ raw: MudJSONValue) -> MudRoomEntity? {
+        guard let obj = raw.object, let idVal = obj["id"]?.string, !idVal.isEmpty else { return nil }
+        let rawName = obj["name"]?.stringValue ?? "未知"
+        let buffs = (obj["status"]?.array ?? []).compactMap(parseBuff)
+        return MudRoomEntity(
+            id: idVal,
+            rawName: rawName,
+            plainName: MudRichText.stripAllTags(rawName),
+            isPlayer: obj["p"]?.boolValue ?? false,
+            isMaster: obj["m"]?.boolValue ?? false,
+            isFollower: obj["f"]?.boolValue ?? false,
+            isTrader: obj["l"]?.boolValue ?? false,
+            hp: obj["hp"]?.int ?? 100,
+            maxHp: max(1, obj["max_hp"]?.int ?? 100),
+            mp: obj["mp"]?.int ?? 100,
+            maxMp: max(1, obj["max_mp"]?.int ?? 100),
+            buffs: buffs
+        )
+    }
+
+    private func parseBuff(_ raw: MudJSONValue) -> MudActiveBuff? {
+        let sid = raw["sid"].stringValue
+        guard !sid.isEmpty else { return nil }
+        return MudActiveBuff(
+            sid: sid,
+            name: MudRichText.stripAllTags(raw["name"].stringValue),
+            count: max(1, raw["count"].int ?? 1),
+            durationMs: raw["duration"].intValue,
+            overtimeMs: raw["overtime"].intValue,
+            isDownside: raw["downside"].boolValue,
+            receivedAt: Date()
+        )
+    }
+
+    private func syncSelfVitalsFromEntity(_ entity: MudRoomEntity) {
+        playerHp = entity.hp
+        playerMaxHp = entity.maxHp
+        playerMp = entity.mp
+        playerMaxMp = entity.maxMp
+        playerBuffs = entity.buffs
+    }
+
+    private func applyBuffMutation(_ data: MudJSONValue) {
+        let targetId = data["id"].stringValue
+        let action = data["action"].stringValue
+        let sid = data["sid"].stringValue
+
+        func mutate(_ list: inout [MudActiveBuff]) {
+            switch action {
+            case "clear":
+                list.removeAll()
+            case "remove":
+                list.removeAll { $0.sid == sid }
+            case "add", "override", "refresh":
+                if let buff = parseBuff(data) {
+                    if let idx = list.firstIndex(where: { $0.sid == buff.sid }) {
+                        list[idx] = buff
+                    } else {
+                        list.append(buff)
+                    }
+                } else if action == "refresh", let idx = list.firstIndex(where: { $0.sid == sid }) {
+                    if let c = data["count"].int { list[idx].count = c }
+                    if let d = data["duration"].int { list[idx].durationMs = d }
+                    list[idx].receivedAt = Date()
+                }
+            default:
+                break
+            }
+        }
+
+        if targetId == playerId {
+            mutate(&playerBuffs)
+        }
+        if let idx = roomEntities.firstIndex(where: { $0.id == targetId }) {
+            mutate(&roomEntities[idx].buffs)
+        }
+    }
+
+    private func updateCombatSkills(from rawSkills: MudJSONValue) {
+        guard let arr = rawSkills.array else { return }
+        let oldMap = Dictionary(uniqueKeysWithValues: combatSkillSlots.map { ($0.id, $0) })
+        combatSkillSlots = arr.compactMap { item in
+            let rawId = normalizeSkillActionId(item["id"].stringValue)
+            guard !rawId.isEmpty else { return nil }
+            let rawName = item["name"].stringValue
+            let baseCd = item["distime"].intValue
+            let prev = oldMap[rawId]
+            return MudSkillActionSlot(
+                id: rawId,
+                rawName: rawName,
+                plainName: MudRichText.stripAllTags(rawName),
+                baseCooldownMs: baseCd,
+                cooldownEndAt: prev?.cooldownEndAt,
+                cooldownTotalMs: max(prev?.cooldownTotalMs ?? 0, max(500, baseCd)),
+                isQuickItem: false
+            )
+        }
+    }
+
+    private func applySkillCooldown(_ data: MudJSONValue) {
+        let now = Date()
+        let sid = normalizeSkillActionId(data["id"].stringValue)
+        let rtimeMs = data["rtime"].intValue
+        let distimeMs = data["distime"].intValue
+
+        // 公共释放僵直 rtime 应用于全部未处于更长冷却中的技能
+        if rtimeMs > 0 {
+            let globalEnd = now.addingTimeInterval(Double(rtimeMs) / 1000.0)
+            for idx in combatSkillSlots.indices {
+                if let cur = combatSkillSlots[idx].cooldownEndAt, cur > globalEnd {
+                    continue
+                }
+                combatSkillSlots[idx].cooldownTotalMs = max(rtimeMs, combatSkillSlots[idx].baseCooldownMs)
+                combatSkillSlots[idx].cooldownEndAt = globalEnd
+            }
+        }
+
+        if sid == "all" && distimeMs > 0 {
+            let allEnd = now.addingTimeInterval(Double(distimeMs) / 1000.0)
+            for idx in combatSkillSlots.indices {
+                combatSkillSlots[idx].cooldownTotalMs = max(distimeMs, combatSkillSlots[idx].baseCooldownMs)
+                combatSkillSlots[idx].cooldownEndAt = allEnd
+            }
+        } else if !sid.isEmpty, distimeMs > 0, let idx = combatSkillSlots.firstIndex(where: { $0.id == sid }) {
+            combatSkillSlots[idx].cooldownTotalMs = max(distimeMs, combatSkillSlots[idx].baseCooldownMs)
+            combatSkillSlots[idx].cooldownEndAt = now.addingTimeInterval(Double(distimeMs) / 1000.0)
+        }
+    }
+
+    private func normalizeSkillActionId(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "/", with: ".")
+    }
+
+    private func parseSkillEntry(_ val: MudJSONValue) -> MudSkillEntry? {
+        let sid = val["id"].stringValue
+        guard !sid.isEmpty else { return nil }
+        let rawName = val["name"].stringValue
+        let en = val["enable_skill"].string
+        return MudSkillEntry(
+            id: sid,
+            rawName: rawName,
+            plainName: MudRichText.stripAllTags(rawName),
+            grade: val["grade"].intValue,
+            level: val["level"].intValue,
+            expPercent: val["exp"].intValue,
+            enabledSkillId: (en == nil || en == "none" || en == "false" || en?.isEmpty == true) ? nil : en,
+            canEnables: (val["can_enables"].array ?? []).compactMap { $0.string }
+        )
+    }
+
+    private func resetRuntimeWorldState() {
+        playerId = ""
+        inCombat = false
+        isDead = false
+        activityState = nil
+        roomEntities = []
+        activeEntitySheet = nil
+        logLines = []
+        latestContextCommands = []
+        combatSkillSlots = []
+        quickItemSlots = []
+        packItems = []
+        equippedSlots = [:]
+        inspectedPackItem = nil
+    }
+}

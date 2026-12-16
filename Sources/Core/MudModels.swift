@@ -1,0 +1,578 @@
+import Foundation
+
+// MARK: - 服务器配置与区服信息
+
+public struct MudServerProfile: Codable, Identifiable, Equatable, Sendable {
+    public var id: String
+    public var name: String
+    /// Web 登录/注册 HTTP 基地址（如 `http://127.0.0.1:8088` 或 `https://mud.example.com`）
+    public var webBaseURL: String
+    /// 游戏 WebSocket 地址（如 `ws://127.0.0.1:31300` 或同端口反代 `wss://mud.example.com/ws`；留空则按 `/api/game/servers` 自动推导）
+    public var wsOverrideURL: String
+
+    public init(id: String = UUID().uuidString, name: String, webBaseURL: String, wsOverrideURL: String = "") {
+        self.id = id
+        self.name = name
+        self.webBaseURL = webBaseURL
+        self.wsOverrideURL = wsOverrideURL
+    }
+
+    public static let defaultPublic = MudServerProfile(
+        id: "official-mud",
+        name: "默认服务器",
+        webBaseURL: "http://127.0.0.1:8088",
+        wsOverrideURL: ""
+    )
+
+    public static let defaultLocal = MudServerProfile(
+        id: "local-default",
+        name: "本地开发服 (127.0.0.1:8088)",
+        webBaseURL: "http://127.0.0.1:8088",
+        wsOverrideURL: ""
+    )
+}
+
+public struct MudRemoteServerNode: Codable, Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let name: String
+    public let ip: String
+    public let port: Int
+    public let isdef: Int
+    public let istest: Int
+
+    public func resolvedWebSocketURL(from profile: MudServerProfile) -> URL? {
+        let trimmedOverride = profile.wsOverrideURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedOverride.isEmpty {
+            return URL(string: trimmedOverride)
+        }
+        // 若 Web 基地址为 HTTPS 且返回 IP 与域名同主机或为 127.0.0.1，优先尝试 wss://<host>/ws，否则走 ws://ip:port
+        if let webURL = URL(string: profile.webBaseURL),
+           let scheme = webURL.scheme?.lowercased(),
+           let webHost = webURL.host {
+            if scheme == "https" && (ip == "127.0.0.1" || ip == "localhost" || ip == webHost) {
+                var comps = URLComponents()
+                comps.scheme = "wss"
+                comps.host = webHost
+                comps.port = webURL.port
+                comps.path = "/ws"
+                return comps.url
+            }
+            let targetHost = (ip == "127.0.0.1" || ip == "localhost") ? webHost : ip
+            return URL(string: "ws://\(targetHost):\(port)")
+        }
+        return URL(string: "ws://\(ip):\(port)")
+    }
+}
+
+// MARK: - 登录会话与角色概要
+
+public struct MudRoleSummary: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let title: String
+}
+
+// MARK: - 房间、出口、实体与状态 Buff
+
+public struct MudCommandButton: Identifiable, Hashable, Sendable {
+    public var id: String { "\(name)|\(cmd)" }
+    public let name: String
+    public let cmd: String
+
+    public init(name: String, cmd: String) {
+        self.name = name
+        self.cmd = cmd
+    }
+}
+
+public struct MudActiveBuff: Identifiable, Equatable, Sendable {
+    public var id: String { sid }
+    public var sid: String
+    public var name: String
+    public var count: Int
+    public var durationMs: Int
+    public var overtimeMs: Int
+    public var isDownside: Bool
+    public var receivedAt: Date
+}
+
+public struct MudRoomEntity: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var isPlayer: Bool
+    public var isMaster: Bool
+    public var isFollower: Bool
+    public var isTrader: Bool
+    public var hp: Int
+    public var maxHp: Int
+    public var mp: Int
+    public var maxMp: Int
+    public var buffs: [MudActiveBuff]
+}
+
+public struct MudEntityDetail: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let rawName: String
+    public let rawDesc: String
+    public let commands: [MudCommandButton]
+}
+
+public struct MudActivityState: Equatable, Sendable {
+    public var title: String
+    public var descriptions: [String]
+    public var noStop: Bool
+    public var commands: [MudCommandButton]
+
+    public var sealCharacter: String {
+        if title.contains("打坐") || title.contains("冥想") { return "坐" }
+        if title.contains("疗伤") { return "疗" }
+        if title.contains("挖矿") || title.contains("采药") || title.contains("钓鱼") || title.contains("工作") { return "工" }
+        if title.contains("练习") || title.contains("学习") || title.contains("读书") || title.contains("领悟") { return "修" }
+        return "忙"
+    }
+}
+
+public struct MudWarnToast: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let rawContent: String
+    public let commands: [MudCommandButton]
+    public let createdAt = Date()
+}
+
+// MARK: - 日志流与聊天频道
+
+public struct MudLogLine: Identifiable, Sendable {
+    public let id: Int
+    public let rawText: String
+    public let parsed: MudParsedRichText
+    public let attachedCommands: [MudCommandButton]
+    public let timestamp: Date
+    public var repeatCount: Int = 1
+}
+
+public struct MudChatMessage: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let channel: String
+    public let senderName: String
+    public let senderUid: String
+    public let rawContent: String
+    public let realmLevel: Int
+    public let familyName: String
+    public let timestamp: Date
+
+    public var channelLabel: String {
+        switch channel {
+        case "chat": return "闲聊"
+        case "tm": return "队伍"
+        case "fam": return "门派"
+        case "pty": return "帮派"
+        case "rumor": return "谣言"
+        case "sys": return "系统"
+        case "es": return "全区"
+        default: return "江湖"
+        }
+    }
+}
+
+// MARK: - 战斗招式与快捷道具栏
+
+public struct MudSkillActionSlot: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var baseCooldownMs: Int
+    public var cooldownEndAt: Date?
+    public var cooldownTotalMs: Int
+    public var isQuickItem: Bool
+
+    public func remainingSeconds(at now: Date) -> Double {
+        guard let end = cooldownEndAt else { return 0 }
+        return max(0, end.timeIntervalSince(now))
+    }
+
+    public var totalSeconds: Double {
+        max(0.2, Double(max(cooldownTotalMs, baseCooldownMs)) / 1000.0)
+    }
+}
+
+// MARK: - 2D 节点地图数据 (`type: "map"`)
+
+public struct MudMapNode: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public var rawName: String
+    public var plainName: String
+    public var x: Int
+    public var y: Int
+    public var exits: [String]
+}
+
+// MARK: - 背包、11 部位穿戴与自制神兵 (`dialog: "pack"` / `"pack2"`)
+
+public enum MudEquipSlot: Int, CaseIterable, Identifiable, Sendable {
+    case weapon = 0
+    case cloth = 1
+    case shoes = 2
+    case head = 3
+    case cloak = 4
+    case ring = 5
+    case necklace = 6
+    case ornament = 7
+    case wrist = 8
+    case belt = 9
+    case throwing = 10
+
+    public var id: Int { rawValue }
+
+    public var label: String {
+        switch self {
+        case .weapon: return "武器"
+        case .cloth: return "衣甲"
+        case .shoes: return "靴履"
+        case .head: return "头冠"
+        case .cloak: return "披风"
+        case .ring: return "戒指"
+        case .necklace: return "项链"
+        case .ornament: return "饰品"
+        case .wrist: return "护腕"
+        case .belt: return "腰带"
+        case .throwing: return "暗器"
+        }
+    }
+
+    public var sfSymbol: String {
+        switch self {
+        case .weapon: return "bolt.horizontal.fill"
+        case .cloth: return "tshirt.fill"
+        case .shoes: return "shoeprints.fill"
+        case .head: return "crown.fill"
+        case .cloak: return "wind"
+        case .ring: return "circle.circle.fill"
+        case .necklace: return "sparkles"
+        case .ornament: return "seal.fill"
+        case .wrist: return "shield.lefthalf.filled"
+        case .belt: return "minus.rectangle.fill"
+        case .throwing: return "location.north.line.fill"
+        }
+    }
+}
+
+public struct MudPackItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var count: Int
+    public var grade: Int
+    public var unit: String
+    public var value: Int
+    public var canEquip: Bool
+    public var canUse: Bool
+    public var canStudy: Bool
+    public var canOpen: Bool
+    public var canCombine: Bool
+    public var isLocked: Bool
+    /// `0道具 1秘籍 2宝石 3资源 4装备`
+    public var otype: Int
+    /// `item[13] == 1` 自制神兵标记（支持洗练 `xilian` / 熔炼 `ronglian` / 题名 `rename`）
+    public var isCustom: Bool
+
+    public static func fromTuple(_ arr: [MudJSONValue]) -> MudPackItem? {
+        guard arr.count >= 2 else { return nil }
+        let rawName = arr[0].stringValue
+        let itemId = arr[1].stringValue
+        guard !itemId.isEmpty else { return nil }
+        let count = arr.count > 2 ? max(1, arr[2].intValue) : 1
+        let grade = arr.count > 3 ? arr[3].intValue : 0
+        let unit = arr.count > 4 ? (arr[4].string ?? "件") : "件"
+        let value = arr.count > 5 ? arr[5].intValue : 0
+        let canEq = arr.count > 6 ? arr[6].boolValue : false
+        let canUse = arr.count > 7 ? arr[7].boolValue : false
+        let canStudy = arr.count > 8 ? arr[8].boolValue : false
+        let canOpen = arr.count > 9 ? arr[9].boolValue : false
+        let canCombine = arr.count > 10 ? arr[10].boolValue : false
+        let isLock = arr.count > 11 ? arr[11].boolValue : false
+        let otype = arr.count > 12 ? arr[12].intValue : 0
+        let isCustom = arr.count > 13 ? arr[13].boolValue : false
+
+        return MudPackItem(
+            id: itemId,
+            rawName: rawName,
+            plainName: MudRichText.stripAllTags(rawName),
+            count: count,
+            grade: grade,
+            unit: unit,
+            value: value,
+            canEquip: canEq,
+            canUse: canUse,
+            canStudy: canStudy,
+            canOpen: canOpen,
+            canCombine: canCombine,
+            isLocked: isLock,
+            otype: otype,
+            isCustom: isCustom
+        )
+    }
+}
+
+public struct MudEquippedSlotItem: Identifiable, Equatable, Sendable {
+    public let slotIndex: Int
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var grade: Int
+    public var canUse: Bool
+    public var isLocked: Bool
+}
+
+public struct MudInspectItemDetail: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let fromSource: String
+    public let rawDesc: String
+    public let commands: [MudCommandButton]
+    public var jinglianDesc: String?
+    public var xiangqianDesc: String?
+    public var inlayStones: [MudCommandButton]
+}
+
+// MARK: - 商店 / 仓库 / 拍卖行 / 商城
+
+public struct MudVendorEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let rawName: String
+    public let plainName: String
+    /// `-1` 表示无限库存
+    public let stockCount: Int
+    public let grade: Int
+    public let unit: String
+    public let price: Int
+}
+
+public struct MudAuctionEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var currentPriceCopper: Int
+    public var expireAt: Date
+    public var currentBidder: String?
+
+    public func remainingSeconds(at now: Date) -> Int {
+        max(0, Int(expireAt.timeIntervalSince(now)))
+    }
+}
+
+public struct MudMallEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let tabIndex: Int
+    public let rawName: String
+    public let plainName: String
+    public let rawDesc: String
+    public let price: Int
+    public let grade: Int
+    public let discount: Int
+    public let limitCount: Int?
+    public let boughtCount: Int?
+}
+
+// MARK: - 角色属性面板 (`dialog: "score"`)
+
+public struct MudCharacterScore: Equatable, Sendable {
+    public var id: String = ""
+    public var name: String = ""
+    public var gender: String = "男性"
+    public var level: Int = 0
+    public var age: String = ""
+    public var exp: Int = 0
+    public var pot: Int = 0
+    public var hp: Int = 100
+    public var maxHp: Int = 100
+    public var mp: Int = 100
+    public var maxMp: Int = 100
+    public var limitMp: Int = 100
+    public var jingli: Int = 0
+
+    public var str: Int = 20
+    public var strAdd: Int = 0
+    public var con: Int = 20
+    public var conAdd: Int = 0
+    public var dex: Int = 20
+    public var dexAdd: Int = 0
+    public var intStat: Int = 20
+    public var intAdd: Int = 0
+    public var per: Int = 20
+
+    public var gj: Int = 0
+    public var fy: Int = 0
+    public var mz: Int = 0
+    public var ds: Int = 0
+    public var zj: Int = 0
+    public var bj: String = "0%"
+    public var gjsd: String = "0"
+
+    public var family: String = "无门无派"
+    public var master: String = "无"
+    public var gongji: Int = 0
+
+    // 二级进阶属性 (`score2`)
+    public var addSh: String = "0%"
+    public var diffFy: String = "0%"
+    public var addBj: String = "0%"
+    public var diffSh: String = "0%"
+    public var diffBj: String = "0%"
+    public var releaseTime: String = "0%"
+    public var busy: String = "0s"
+    public var diffBusy: String = "0s"
+    public var distime: String = "0%"
+    public var expendMp: String = "0%"
+    public var downsidePer: String = "0%"
+    public var dazuoPer: String = "0%"
+    public var studyPer: String = "0%"
+    public var lianxiPer: String = "0%"
+
+    public var titles: [(title: String, isActive: Bool)] = []
+
+    public static func == (lhs: MudCharacterScore, rhs: MudCharacterScore) -> Bool {
+        lhs.id == rhs.id &&
+        lhs.exp == rhs.exp &&
+        lhs.pot == rhs.pot &&
+        lhs.hp == rhs.hp &&
+        lhs.maxHp == rhs.maxHp &&
+        lhs.mp == rhs.mp &&
+        lhs.maxMp == rhs.maxMp &&
+        lhs.gj == rhs.gj &&
+        lhs.fy == rhs.fy &&
+        lhs.mz == rhs.mz &&
+        lhs.ds == rhs.ds &&
+        lhs.zj == rhs.zj &&
+        lhs.addSh == rhs.addSh &&
+        lhs.studyPer == rhs.studyPer &&
+        lhs.titles.count == rhs.titles.count
+    }
+}
+
+// MARK: - 武学面板 (`dialog: "skills"` & `"master"`)
+
+public struct MudSkillEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawName: String
+    public var plainName: String
+    public var grade: Int
+    public var level: Int
+    /// `0 ~ 100` 升级熟练度百分比
+    public var expPercent: Int
+    public var enabledSkillId: String?
+    public var canEnables: [String]
+
+    public var isBaseSkill: Bool {
+        canEnables.isEmpty && ["unarmed", "force", "parry", "dodge", "sword", "blade", "club", "staff", "whip", "throwing", "literate"].contains(id)
+    }
+}
+
+public struct MudBookEntry: Identifiable, Equatable, Sendable {
+    public let index: Int
+    public var id: Int { index }
+    public let rawName: String
+    public let plainName: String
+    public let grade: Int
+}
+
+// MARK: - 历练任务、活动、信箱、社交、江湖快行、排行榜
+
+public struct MudTaskEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var rawTitle: String
+    public var plainTitle: String
+    public var rawDesc: String
+    /// `1: 进行中, 2: 可领奖, 3: 已完成`
+    public var state: Int
+}
+
+public struct MudEventEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let rawTitle: String
+    public let rawDesc: String
+    public let grade: Int
+    public let endTimeMs: Int
+    public let buttonLabel: String
+}
+
+public struct MudMailSummary: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var senderName: String
+    public var latestContent: String
+    public var timeText: String
+}
+
+public struct MudMailDetailItem: Identifiable, Equatable, Sendable {
+    public var id: Int { index }
+    public let index: Int
+    public let rawContent: String
+    public let timeText: String
+    public let attachmentNames: [String]
+    public var isReceived: Bool
+}
+
+public struct MudPartyMember: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var rankLevel: Int
+    public var contribution: Int
+    public var isOnline: Bool
+}
+
+public struct MudFollowerWorkItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public var name: String
+    public var workTitle: String
+    public var elapsedMs: Int
+}
+
+public struct MudJhDetail: Equatable, Sendable {
+    public var category: String // "fam" | "fb" | "ar"
+    public var index: Int
+    public var title: String
+    public var rawDesc: String
+    public var rawReward: String
+    public var staminaCost: Int?
+    public var diffs: [Int]
+    public var actions: [MudCommandButton]
+    public var statusLines: [String]
+}
+
+public struct MudLeaderboardRow: Identifiable, Equatable, Sendable {
+    public let rank: Int
+    public var id: Int { rank }
+    public let rawName: String
+    public let plainName: String
+    public let rawValue: String
+}
+
+// MARK: - 触发器与挂机规则
+
+public struct MudTriggerRule: Codable, Identifiable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var pattern: String
+    public var isRegex: Bool
+    /// 多条指令用英文分号 `;` 分隔
+    public var responseCommands: String
+    public var isEnabled: Bool
+    public var cooldownSeconds: Double
+
+    public init(
+        id: UUID = UUID(),
+        name: String,
+        pattern: String,
+        isRegex: Bool = false,
+        responseCommands: String,
+        isEnabled: Bool = true,
+        cooldownSeconds: Double = 1.5
+    ) {
+        self.id = id
+        self.name = name
+        self.pattern = pattern
+        self.isRegex = isRegex
+        self.responseCommands = responseCommands
+        self.isEnabled = isEnabled
+        self.cooldownSeconds = cooldownSeconds
+    }
+}

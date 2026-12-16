@@ -1,0 +1,22 @@
+# Xcode / macOS
+.DS_Store
+*.xcodeproj/
+*.xcworkspace/
+Info.plist
+build/
+DerivedData/
+*.ipa
+*.ipa.enc
+*.xcarchive
+*.dSYM.zip
+*.dSYM
+
+# Signing files (never commit)
+*.p8
+*.p12
+*.cer
+*.csr
+*.key
+*.mobileprovision
+ExportOptions*.plist
+.env*
