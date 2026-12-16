@@ -9,13 +9,23 @@ public enum MudSessionStage: Equatable, Sendable {
     case inWorld
 }
 
-/// 底部五栏超薄导航分页（人物与背包合一、商城与拍卖合一，NPC 商铺与师父授业就地弹窗）
+/// 底部双排十格紧凑导航分页（第一排：江湖/人物/武学/坊市/秘境；第二排：将原门庭拆分为 历练/信箱/社交/榜单/机关 独立直达）
 public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
+    // 第一排
     case jianghu = 0
     case characterPack = 1
     case martial = 2
     case market = 3
-    case courtyard = 4
+    case realms = 4
+    // 第二排（原门庭五大分类独立平铺）
+    case tasks = 5
+    case mail = 6
+    case social = 7
+    case rank = 8
+    case automation = 9
+
+    public static let topRow: [MudMainTab] = [.jianghu, .characterPack, .martial, .market, .realms]
+    public static let bottomRow: [MudMainTab] = [.tasks, .mail, .social, .rank, .automation]
 
     public var id: Int { rawValue }
 
@@ -25,7 +35,12 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .characterPack: return "人物"
         case .martial: return "武学"
         case .market: return "坊市"
-        case .courtyard: return "门庭"
+        case .realms: return "秘境"
+        case .tasks: return "历练"
+        case .mail: return "信箱"
+        case .social: return "社交"
+        case .rank: return "榜单"
+        case .automation: return "机关"
         }
     }
 
@@ -35,7 +50,12 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .characterPack: return "person.crop.square"
         case .martial: return "figure.martial.arts"
         case .market: return "storefront"
-        case .courtyard: return "building.columns"
+        case .realms: return "paperplane"
+        case .tasks: return "scroll"
+        case .mail: return "envelope"
+        case .social: return "person.2"
+        case .rank: return "trophy"
+        case .automation: return "gearshape.2"
         }
     }
 }

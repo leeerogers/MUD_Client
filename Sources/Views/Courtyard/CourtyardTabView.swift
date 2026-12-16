@@ -1,32 +1,611 @@
 import SwiftUI
 
-/// 「门庭」总览页：历练与活动 (`tasks`/`events`) | 飞鸽信箱 (`message`) | 江湖人脉 (`team`/`party`/`relation`) | 风云榜单 (`stats`) | 机关挂机与多号设置
-struct CourtyardTabView: View {
+// MARK: - 1. 「秘境」独立一级分页（七大门派快行 | 秘境副本挑战 | 九州地界，`dialog: "jh"`）
+
+struct JhFastTravelTabView: View {
+    @Bindable var store: MudGameStore
+    @State private var jhCategory: String = "fam"
+
+    private var currentItems: [String] {
+        switch jhCategory {
+        case "fam": return store.jhFamilies
+        case "ar": return store.jhAreas
+        default: return store.jhDungeons
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("秘境分类", selection: $jhCategory) {
+                    Text("七大门派").tag("fam")
+                    Text("秘境副本").tag("fb")
+                    Text("九州地界").tag("ar")
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(WuxiaTheme.cardBackground)
+
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let detail = store.jhSelectedDetail, detail.category == jhCategory {
+                            WuxiaCard(padding: 12) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Text(detail.title)
+                                            .font(WuxiaTheme.titleSerifFont)
+                                        Spacer()
+                                        if let sp = detail.staminaCost {
+                                            Text("精力消耗：\(sp)")
+                                                .font(WuxiaTheme.captionFont)
+                                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                        }
+                                    }
+                                    Text(MudRichText.parse(detail.rawDesc).attributed)
+                                        .font(WuxiaTheme.logBodyFont)
+                                    if !detail.rawReward.isEmpty {
+                                        Text(MudRichText.parse(detail.rawReward).attributed)
+                                            .font(WuxiaTheme.captionFont)
+                                    }
+                                    ForEach(detail.statusLines, id: \.self) { line in
+                                        Text(line)
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    }
+
+                                    ScrollView(.horizontal, showsIndicators: false) {
+                                        HStack(spacing: 8) {
+                                            if jhCategory == "fb" && !detail.diffs.isEmpty {
+                                                let diffLabels = ["普通历练", "困难挑战", "地狱试炼"]
+                                                ForEach(0..<min(3, detail.diffs.count), id: \.self) { dIdx in
+                                                    if detail.diffs[dIdx] != 0 {
+                                                        WuxiaActionChip(diffLabels[dIdx], style: dIdx == 2 ? .danger : .primary) {
+                                                            store.sendCommand("jh fb \(detail.index) start\(dIdx + 1)")
+                                                            store.selectedTab = .jianghu
+                                                        }
+                                                    }
+                                                }
+                                            } else {
+                                                WuxiaActionChip("动身前往", systemImage: "location.fill", style: .primary) {
+                                                    store.sendCommand("jh \(jhCategory) \(detail.index) start")
+                                                    store.selectedTab = .jianghu
+                                                }
+                                            }
+                                            ForEach(detail.actions) { act in
+                                                WuxiaActionChip(act.name, style: .gold) {
+                                                    store.sendCommand(act.cmd)
+                                                    store.selectedTab = .jianghu
+                                                }
+                                            }
+                                        }
+                                        .padding(.vertical, 2)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(Array(currentItems.enumerated()), id: \.offset) { idx, name in
+                                WuxiaActionChip(name, style: .secondary) {
+                                    store.jhSelectedDetail = MudJhDetail(
+                                        category: jhCategory, index: idx, title: name, rawDesc: "正在读取情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
+                                    )
+                                    store.sendCommand("jh \(jhCategory) \(idx)")
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .background(WuxiaTheme.canvasBackground)
+            .navigationTitle("江湖快行与秘境")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        store.sendCommand("jh")
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 2. 「历练」独立一级分页（日常/主线任务 + 节日盛事福利）
+
+struct TasksTabView: View {
+    @Bindable var store: MudGameStore
+    @State private var mode: Int = 0 // 0 日常主线任务, 1 盛事福利活动
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("历练分类", selection: $mode) {
+                    Text("日常与主线 (\(store.tasks.count))").tag(0)
+                    Text("盛事福利 (\(store.events.count))").tag(1)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(WuxiaTheme.cardBackground)
+
+                Divider()
+
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 9) {
+                        if mode == 0 {
+                            if store.tasks.isEmpty {
+                                Text("暂无历练记录，正在向衙门与师门打听…")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                    .padding(.top, 40)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else {
+                                ForEach(store.tasks) { t in
+                                    WuxiaCard(padding: 11) {
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack {
+                                                Text(MudRichText.parse(t.rawTitle).attributed)
+                                                    .font(WuxiaTheme.subheadlineFont)
+                                                Spacer()
+                                                if t.state == 2 {
+                                                    WuxiaActionChip("领取赏赐", style: .primary) {
+                                                        store.sendCommand("task \(t.id) fin")
+                                                    }
+                                                } else {
+                                                    Text(t.state == 3 ? "已圆满" : "历练中")
+                                                        .font(WuxiaTheme.captionFont.weight(.bold))
+                                                        .foregroundStyle(t.state == 3 ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                                                }
+                                            }
+                                            Text(MudRichText.parse(t.rawDesc).attributed)
+                                                .font(WuxiaTheme.logBodyFont)
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            if store.events.isEmpty {
+                                Text("当前暂无开启中的盛事活动")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                    .padding(.top, 40)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else {
+                                ForEach(store.events) { ev in
+                                    WuxiaCard(padding: 11) {
+                                        HStack {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text(MudRichText.parse(ev.rawTitle).attributed)
+                                                    .font(WuxiaTheme.subheadlineFont)
+                                                Text(MudRichText.parse(ev.rawDesc).attributed)
+                                                    .font(WuxiaTheme.captionFont)
+                                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            }
+                                            Spacer()
+                                            WuxiaActionChip(ev.buttonLabel.isEmpty ? "参与" : ev.buttonLabel, style: .gold) {
+                                                store.sendCommand("events \(ev.id)")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .background(WuxiaTheme.canvasBackground)
+            .navigationTitle("江湖历练")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        store.sendCommand("tasks")
+                        store.sendCommand("events")
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 3. 「信箱」独立一级分页（飞鸽传书 + 附件一键全领）
+
+struct MailTabView: View {
     @Bindable var store: MudGameStore
 
-    enum SubTab: Int, CaseIterable {
-        case tasks = 0
-        case mail = 1
-        case social = 2
-        case rank = 3
-        case automationAndSettings = 4
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let senderId = store.selectedMailSenderId {
+                        WuxiaCard(padding: 12) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                HStack {
+                                    WuxiaActionChip("返回列表", systemImage: "chevron.left", style: .secondary) {
+                                        store.selectedMailSenderId = nil
+                                    }
+                                    Spacer()
+                                    WuxiaActionChip("一键全领附件", style: .primary) {
+                                        store.sendCommand("receive \(senderId)")
+                                    }
+                                }
 
-        var title: String {
-            switch self {
-            case .tasks: return "历练"
-            case .mail: return "飞鸽"
-            case .social: return "人脉"
-            case .rank: return "榜单"
-            case .automationAndSettings: return "机关"
+                                ForEach(store.selectedMailThread) { item in
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        Text(item.timeText)
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.mutedInk)
+                                        Text(MudRichText.parse(item.rawContent).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
+                                        if !item.attachmentNames.isEmpty {
+                                            HStack {
+                                                Text("附件：\(item.attachmentNames.joined(separator: "、"))")
+                                                    .font(WuxiaTheme.captionFont)
+                                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                                                Spacer()
+                                                if item.isReceived {
+                                                    Text("已查收")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                                                } else {
+                                                    WuxiaActionChip("查收", style: .gold) {
+                                                        store.sendCommand("receive \(senderId) \(item.index)")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        Divider()
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        if store.mailSummaries.isEmpty {
+                            Text("飞鸽驿站暂无书信")
+                                .font(WuxiaTheme.subheadlineFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .frame(maxWidth: .infinity, alignment: .center)
+                                .padding(.top, 48)
+                        } else {
+                            ForEach(store.mailSummaries) { mail in
+                                WuxiaCard(padding: 11) {
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            HStack {
+                                                Text(mail.senderName)
+                                                    .font(WuxiaTheme.sectionSerifFont)
+                                                Spacer()
+                                                Text(mail.timeText)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                            }
+                                            Text(mail.latestContent)
+                                                .font(WuxiaTheme.captionFont)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                                .lineLimit(2)
+                                        }
+                                        WuxiaActionChip("拆阅", style: .primary) {
+                                            store.unreadMailCount = max(0, store.unreadMailCount - 1)
+                                            store.sendCommand("message \(mail.id)")
+                                        }
+                                        Button {
+                                            store.sendCommand("message delete \(mail.id)")
+                                            store.mailSummaries.removeAll { $0.id == mail.id }
+                                        } label: {
+                                            Image(systemName: "trash")
+                                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                                .frame(width: 40, height: 38)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(14)
+            }
+            .background(WuxiaTheme.canvasBackground)
+            .navigationTitle("飞鸽信箱")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        store.sendCommand("message")
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 4. 「社交」独立一级分页（随从差遣 | 同行队伍 | 江湖帮派）
+
+struct SocialTabView: View {
+    @Bindable var store: MudGameStore
+    @State private var subTab: Int = 0 // 0 随从家眷, 1 同行队伍, 2 江湖帮派
+    @State private var newPartyNameDraft: String = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("社交分页", selection: $subTab) {
+                    Text("随从家眷").tag(0)
+                    Text("同行队伍").tag(1)
+                    Text("江湖帮派").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(WuxiaTheme.cardBackground)
+                .onChange(of: subTab) { _, idx in
+                    switch idx {
+                    case 0: store.sendCommand("relation", fromAutomation: true)
+                    case 1: store.sendCommand("team", fromAutomation: true)
+                    default: store.sendCommand("party load", fromAutomation: true)
+                    }
+                }
+
+                Divider()
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch subTab {
+                        case 0:
+                            followersAndFamilyView
+                        case 1:
+                            teamView
+                        default:
+                            partyView
+                        }
+                    }
+                    .padding(14)
+                }
+            }
+            .background(WuxiaTheme.canvasBackground)
+            .navigationTitle("江湖人脉")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    private var followersAndFamilyView: some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("家眷与随从差遣")
+                        .font(WuxiaTheme.sectionSerifFont)
+                    Spacer()
+                    if let partner = store.relationPartnerLabel {
+                        Text(partner)
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.cinnabarRed)
+                    }
+                }
+
+                if store.relationFollowers.isEmpty {
+                    Text("麾下暂无随从记录")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                } else {
+                    ForEach(store.relationFollowers) { fl in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Text(fl.name)
+                                    .font(WuxiaTheme.subheadlineFont)
+                                Spacer()
+                                Text("状态：\(fl.workTitle)")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                            }
+                            HStack(spacing: 6) {
+                                WuxiaActionChip("采药", style: .secondary) { store.sendCommand("rel \(fl.id) caiyao") }
+                                WuxiaActionChip("钓鱼", style: .secondary) { store.sendCommand("rel \(fl.id) diaoyu") }
+                                WuxiaActionChip("挖矿", style: .secondary) { store.sendCommand("rel \(fl.id) wk") }
+                                WuxiaActionChip("召回", style: .danger) { store.sendCommand("rel \(fl.id) stop") }
+                            }
+                        }
+                        Divider()
+                    }
+                }
             }
         }
     }
 
-    @State private var activeSubTab: SubTab = .tasks
-    @State private var rankCategoryCmd: String = "stats score"
-    @State private var newPartyNameDraft: String = ""
+    private var teamView: some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("同行队伍 (\(store.teamMembers.count))")
+                        .font(WuxiaTheme.sectionSerifFont)
+                    Spacer()
+                    if !store.teamMembers.isEmpty {
+                        WuxiaActionChip("离队", style: .danger) {
+                            store.sendCommand("team out")
+                        }
+                    }
+                }
+                if store.teamMembers.isEmpty {
+                    Text("当前独行江湖，可在房间点击其他侠客发起组队。")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                } else {
+                    ForEach(Array(store.teamMembers.enumerated()), id: \.offset) { idx, m in
+                        HStack {
+                            Text(idx == 0 ? "【队长】\(m.name)" : m.name)
+                                .font(WuxiaTheme.subheadlineFont)
+                            Spacer()
+                            WuxiaActionChip("察看", style: .secondary) {
+                                store.sendCommand("look3 \(m.id)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 
-    // 新增触发器表单
+    private var partyView: some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                if let pName = store.partyName {
+                    HStack {
+                        Text("\(pName) · \(store.partyLevel) 级帮派")
+                            .font(WuxiaTheme.sectionSerifFont)
+                        Spacer()
+                        WuxiaActionChip("退帮", style: .danger) {
+                            store.sendCommand("party out")
+                        }
+                    }
+                    if !store.partyNotice.isEmpty {
+                        Text(MudRichText.stripAllTags(store.partyNotice))
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                    }
+                    ForEach(store.partyMembers) { mem in
+                        HStack {
+                            Circle()
+                                .fill(mem.isOnline ? WuxiaTheme.jadeGreen : WuxiaTheme.mutedInk)
+                                .frame(width: 8, height: 8)
+                            Text(mem.name)
+                                .font(WuxiaTheme.subheadlineFont)
+                            Spacer()
+                            Text("贡献 \(mem.contribution)")
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                        }
+                    }
+                } else {
+                    HStack {
+                        Text("江湖帮派名录")
+                            .font(WuxiaTheme.sectionSerifFont)
+                        Spacer()
+                        WuxiaActionChip("查询全服帮派", style: .gold) {
+                            store.sendCommand("party list")
+                        }
+                    }
+                    HStack(spacing: 8) {
+                        TextField("输入新帮派名号开宗立派", text: $newPartyNameDraft)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 40)
+                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 9))
+                        WuxiaActionChip("建帮", style: .primary) {
+                            let n = newPartyNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                            guard !n.isEmpty else { return }
+                            store.sendCommand("party create2 \(n)")
+                            newPartyNameDraft = ""
+                        }
+                    }
+                    ForEach(Array(store.serverPartyList.enumerated()), id: \.offset) { _, p in
+                        HStack {
+                            Text("\(p.name) (\(p.count)人)")
+                                .font(WuxiaTheme.subheadlineFont)
+                            Spacer()
+                            WuxiaActionChip("申请入帮", style: .secondary) {
+                                store.sendCommand("party join \(p.name)")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 5. 「榜单」独立一级分页（六大风云榜）
+
+struct LeaderboardTabView: View {
+    @Bindable var store: MudGameStore
+    @State private var rankCategoryCmd: String = "stats score"
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        let cats: [(String, String)] = [
+                            ("stats score", "战力"),
+                            ("stats top", "首席"),
+                            ("stats weapon", "神兵"),
+                            ("stats exp", "经验"),
+                            ("stats mp", "内力"),
+                            ("stats money", "富豪")
+                        ]
+                        ForEach(0..<cats.count, id: \.self) { idx in
+                            let cmd = cats[idx].0
+                            let title = cats[idx].1
+                            WuxiaActionChip(title, style: rankCategoryCmd == cmd ? .primary : .secondary) {
+                                rankCategoryCmd = cmd
+                                store.sendCommand(cmd)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .background(WuxiaTheme.cardBackground)
+
+                Divider()
+
+                if !store.leaderboardSubInfo.isEmpty {
+                    Text(store.leaderboardSubInfo)
+                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                        .padding(.vertical, 5)
+                }
+
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        ForEach(store.leaderboardRows) { row in
+                            WuxiaCard(padding: 10) {
+                                HStack(spacing: 10) {
+                                    Text("#\(row.rank)")
+                                        .font(WuxiaTheme.monoNumberFont)
+                                        .foregroundStyle(row.rank <= 3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                                        .frame(width: 34, alignment: .leading)
+
+                                    Text(MudRichText.parse(row.rawName).attributed)
+                                        .font(WuxiaTheme.subheadlineFont)
+
+                                    Spacer()
+
+                                    Text(MudRichText.stripAllTags(row.rawValue))
+                                        .font(WuxiaTheme.monoNumberFont)
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+            }
+            .background(WuxiaTheme.canvasBackground)
+            .navigationTitle("江湖风云榜")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+// MARK: - 6. 「机关」独立一级分页（挂机护航与账号 | 触发器与宏 | JS 脚本工坊）
+
+struct AutomationTabView: View {
+    @Bindable var store: MudGameStore
+    @State private var subTab: Int = 0 // 0 挂机与账号, 1 触发器与宏, 2 JS脚本工坊
+
     @State private var newTriggerName: String = ""
     @State private var newTriggerPattern: String = ""
     @State private var newTriggerCmds: String = ""
@@ -35,610 +614,214 @@ struct CourtyardTabView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                Picker("门庭分区", selection: $activeSubTab) {
-                    ForEach(SubTab.allCases, id: \.rawValue) { t in
-                        Text(t.title).tag(t)
-                    }
+                Picker("机关分页", selection: $subTab) {
+                    Text("挂机与账号").tag(0)
+                    Text("触发器与宏").tag(1)
+                    Text("JS脚本").tag(2)
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
-                .padding(.vertical, 8)
+                .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: activeSubTab) { _, tab in
-                    switch tab {
-                    case .tasks:
-                        store.sendCommand("tasks", fromAutomation: true)
-                        store.sendCommand("events", fromAutomation: true)
-                    case .mail:
-                        store.sendCommand("message", fromAutomation: true)
-                    case .social:
-                        store.sendCommand("team", fromAutomation: true)
-                        store.sendCommand("party load", fromAutomation: true)
-                        store.sendCommand("relation", fromAutomation: true)
-                    case .rank:
-                        store.sendCommand(rankCategoryCmd, fromAutomation: true)
-                    case .automationAndSettings:
-                        break
-                    }
-                }
 
                 Divider()
 
-                switch activeSubTab {
-                case .tasks:
-                    tasksAndEventsView
-                case .mail:
-                    mailCenterView
-                case .social:
-                    socialHubView
-                case .rank:
-                    leaderboardView
-                case .automationAndSettings:
-                    automationAndSettingsView
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        switch subTab {
+                        case 0:
+                            settingsAndAccountCard
+                        case 1:
+                            triggersAndMacroSection
+                        default:
+                            jsScriptWorkshopCard
+                        }
+                    }
+                    .padding(14)
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖门庭")
+            .navigationTitle("机关挂机")
             .navigationBarTitleDisplayMode(.inline)
         }
     }
 
-    // MARK: - 1. 历练任务与节日活动 (`tasks` & `events`)
+    private var settingsAndAccountCard: some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("挂机护航与账号管理")
+                    .font(WuxiaTheme.sectionSerifFont)
 
-    private var tasksAndEventsView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("日常与主线历练")
-                        .font(WuxiaTheme.sectionSerifFont)
+                Toggle("挂机屏幕常亮（防 iOS 自动锁屏断流）", isOn: $store.keepScreenAwake)
+                    .font(WuxiaTheme.subheadlineFont)
+                    .tint(WuxiaTheme.cinnabarRed)
+
+                serverSettingToggle(key: "auto_get", title: "战后自动拾取战利品")
+                serverSettingToggle(key: "auto_pfm", title: "战斗自动施展绝招")
+                serverSettingToggle(key: "auto_work", title: "精力恢复自动续接采集/修炼")
+                serverSettingToggle(key: "ban_pk", title: "江湖免战牌（拒绝切磋/PK）")
+
+                Divider()
+
+                HStack(spacing: 10) {
+                    WuxiaActionChip("保存存档", systemImage: "externaldrive.fill", style: .secondary) {
+                        store.sendCommand("save")
+                    }
                     Spacer()
-                    WuxiaActionChip("刷新", style: .secondary) {
-                        store.sendCommand("tasks")
-                        store.sendCommand("events")
+                    WuxiaActionChip("切换账号 / 退出", systemImage: "rectangle.portrait.and.arrow.right", style: .danger) {
+                        store.logoutToAuth()
                     }
                 }
+            }
+        }
+    }
 
-                if store.tasks.isEmpty {
-                    Text("暂无历练记录，正在向衙门与师门打听…")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                } else {
-                    ForEach(store.tasks) { t in
-                        WuxiaCard(padding: 12) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    Text(MudRichText.parse(t.rawTitle).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Spacer()
-                                    if t.state == 2 {
-                                        WuxiaActionChip("领取赏赐", style: .primary) {
-                                            store.sendCommand("task \(t.id) fin")
-                                        }
-                                    } else {
-                                        Text(t.state == 3 ? "已圆满" : "历练中")
-                                            .font(WuxiaTheme.captionFont.weight(.bold))
-                                            .foregroundStyle(t.state == 3 ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
-                                    }
-                                }
-                                Text(MudRichText.parse(t.rawDesc).attributed)
-                                    .font(WuxiaTheme.captionFont)
-                            }
+    private var triggersAndMacroSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            WuxiaCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    HStack {
+                        Text("跑图/连招宏录制")
+                            .font(WuxiaTheme.sectionSerifFont)
+                        Spacer()
+                        Text("已录 \(store.automation.recordedMacroCommands.count) 步")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                    }
+                    HStack(spacing: 10) {
+                        WuxiaActionChip(
+                            store.automation.isRecordingMacro ? "停止录制" : "开始录制",
+                            systemImage: "record.circle",
+                            style: store.automation.isRecordingMacro ? .danger : .primary
+                        ) {
+                            store.automation.toggleMacroRecording()
+                        }
+                        WuxiaActionChip("回放宏指令", systemImage: "play.fill", style: .gold) {
+                            store.automation.replayMacro()
                         }
                     }
                 }
+            }
 
-                if !store.events.isEmpty {
-                    Text("江湖盛事福利")
+            WuxiaCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 9) {
+                    Text("日志触发器（自动响应战报）")
                         .font(WuxiaTheme.sectionSerifFont)
-                        .padding(.top, 6)
 
-                    ForEach(store.events) { ev in
-                        WuxiaCard(padding: 12) {
-                            HStack {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(MudRichText.parse(ev.rawTitle).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Text(MudRichText.parse(ev.rawDesc).attributed)
-                                        .font(.caption2)
-                                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                                }
-                                Spacer()
-                                WuxiaActionChip(ev.buttonLabel.isEmpty ? "参与" : ev.buttonLabel, style: .gold) {
-                                    store.sendCommand("events \(ev.id)")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    // MARK: - 2. 飞鸽传书与附件一键领取 (`dialog: "message"`)
-
-    private var mailCenterView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let senderId = store.selectedMailSenderId {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                WuxiaActionChip("返回信箱", systemImage: "chevron.left", style: .secondary) {
-                                    store.selectedMailSenderId = nil
-                                }
-                                Spacer()
-                                WuxiaActionChip("一键全领附件", style: .primary) {
-                                    store.sendCommand("receive \(senderId)")
-                                }
-                            }
-
-                            ForEach(store.selectedMailThread) { item in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(item.timeText)
-                                        .font(.caption2)
-                                        .foregroundStyle(WuxiaTheme.mutedInk)
-                                    Text(MudRichText.parse(item.rawContent).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    if !item.attachmentNames.isEmpty {
-                                        HStack {
-                                            Text("附件：\(item.attachmentNames.joined(separator: "、"))")
-                                                .font(WuxiaTheme.captionFont)
-                                                .foregroundStyle(WuxiaTheme.bronzeGold)
-                                            Spacer()
-                                            if item.isReceived {
-                                                Text("已查收")
-                                                    .font(.caption2)
-                                                    .foregroundStyle(WuxiaTheme.jadeGreen)
-                                            } else {
-                                                WuxiaActionChip("查收", style: .gold) {
-                                                    store.sendCommand("receive \(senderId) \(item.index)")
-                                                }
-                                            }
-                                        }
-                                    }
-                                    Divider()
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    if store.mailSummaries.isEmpty {
-                        Text("飞鸽驿站暂无书信")
-                            .font(WuxiaTheme.subheadlineFont)
-                            .foregroundStyle(WuxiaTheme.mutedInk)
-                            .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.top, 40)
-                    } else {
-                        ForEach(store.mailSummaries) { mail in
-                            WuxiaCard(padding: 12) {
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(mail.senderName)
-                                                .font(WuxiaTheme.sectionSerifFont)
-                                            Spacer()
-                                            Text(mail.timeText)
-                                                .font(.caption2)
-                                                .foregroundStyle(WuxiaTheme.mutedInk)
-                                        }
-                                        Text(mail.latestContent)
-                                            .font(WuxiaTheme.captionFont)
-                                            .foregroundStyle(WuxiaTheme.secondaryInk)
-                                            .lineLimit(2)
-                                    }
-                                    WuxiaActionChip("拆阅", style: .primary) {
-                                        store.unreadMailCount = max(0, store.unreadMailCount - 1)
-                                        store.sendCommand("message \(mail.id)")
-                                    }
-                                    Button {
-                                        store.sendCommand("message delete \(mail.id)")
-                                        store.mailSummaries.removeAll { $0.id == mail.id }
-                                    } label: {
-                                        Image(systemName: "trash")
-                                            .foregroundStyle(WuxiaTheme.mutedInk)
-                                            .frame(width: 44, height: 44)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    // MARK: - 3. 组队、帮派与家眷随从派遣 (`team` + `party` + `relation`)
-
-    private var socialHubView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // 随从采集调度 (`relation`)
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
+                    ForEach(store.automation.triggers) { rule in
                         HStack {
-                            Text("家眷与随从差遣")
-                                .font(WuxiaTheme.sectionSerifFont)
-                            Spacer()
-                            if let partner = store.relationPartnerLabel {
-                                Text(partner)
-                                    .font(WuxiaTheme.captionFont)
-                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
-                            }
-                        }
-
-                        if store.relationFollowers.isEmpty {
-                            Text("麾下暂无随从记录")
-                                .font(WuxiaTheme.captionFont)
-                                .foregroundStyle(WuxiaTheme.mutedInk)
-                        } else {
-                            ForEach(store.relationFollowers) { fl in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    HStack {
-                                        Text(fl.name)
-                                            .font(WuxiaTheme.subheadlineFont)
-                                        Spacer()
-                                        Text("状态：\(fl.workTitle)")
-                                            .font(WuxiaTheme.captionFont)
-                                            .foregroundStyle(WuxiaTheme.bronzeGold)
-                                    }
-                                    HStack(spacing: 8) {
-                                        WuxiaActionChip("采药", style: .secondary) { store.sendCommand("rel \(fl.id) caiyao") }
-                                        WuxiaActionChip("钓鱼", style: .secondary) { store.sendCommand("rel \(fl.id) diaoyu") }
-                                        WuxiaActionChip("挖矿", style: .secondary) { store.sendCommand("rel \(fl.id) wk") }
-                                        WuxiaActionChip("召回", style: .danger) { store.sendCommand("rel \(fl.id) stop") }
-                                    }
-                                }
-                                Divider()
-                            }
-                        }
-                    }
-                }
-
-                // 组队同行 (`team`)
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack {
-                            Text("同行队伍 (\(store.teamMembers.count))")
-                                .font(WuxiaTheme.sectionSerifFont)
-                            Spacer()
-                            if !store.teamMembers.isEmpty {
-                                WuxiaActionChip("离队", style: .danger) {
-                                    store.sendCommand("team out")
-                                }
-                            }
-                        }
-                        if store.teamMembers.isEmpty {
-                            Text("当前独行江湖，可在房间点击其他侠客发起组队。")
-                                .font(WuxiaTheme.captionFont)
-                                .foregroundStyle(WuxiaTheme.mutedInk)
-                        } else {
-                            ForEach(Array(store.teamMembers.enumerated()), id: \.offset) { idx, m in
-                                HStack {
-                                    Text(idx == 0 ? "【队长】\(m.name)" : m.name)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Spacer()
-                                    WuxiaActionChip("察看", style: .secondary) {
-                                        store.sendCommand("look3 \(m.id)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 帮派总舵 (`party`)
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if let pName = store.partyName {
-                            HStack {
-                                Text("\(pName) · \(store.partyLevel) 级帮派")
-                                    .font(WuxiaTheme.sectionSerifFont)
-                                Spacer()
-                                WuxiaActionChip("退帮", style: .danger) {
-                                    store.sendCommand("party out")
-                                }
-                            }
-                            if !store.partyNotice.isEmpty {
-                                Text(MudRichText.stripAllTags(store.partyNotice))
-                                    .font(WuxiaTheme.captionFont)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(rule.name)
+                                    .font(WuxiaTheme.subheadlineFont)
+                                Text("匹配「\(rule.pattern)」→ \(rule.responseCommands)")
+                                    .font(.caption2.monospaced())
                                     .foregroundStyle(WuxiaTheme.secondaryInk)
                             }
-                            ForEach(store.partyMembers) { mem in
-                                HStack {
-                                    Circle()
-                                        .fill(mem.isOnline ? WuxiaTheme.jadeGreen : WuxiaTheme.mutedInk)
-                                        .frame(width: 8, height: 8)
-                                    Text(mem.name)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Spacer()
-                                    Text("贡献 \(mem.contribution)")
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                                }
-                            }
-                        } else {
-                            HStack {
-                                Text("江湖帮派名录")
-                                    .font(WuxiaTheme.sectionSerifFont)
-                                Spacer()
-                                WuxiaActionChip("查询全服帮派", style: .gold) {
-                                    store.sendCommand("party list")
-                                }
-                            }
-                            HStack(spacing: 8) {
-                                TextField("输入新帮派名号开宗立派", text: $newPartyNameDraft)
-                                    .padding(.horizontal, 10)
-                                    .frame(minHeight: 44)
-                                    .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
-                                WuxiaActionChip("建帮", style: .primary) {
-                                    let n = newPartyNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-                                    guard !n.isEmpty else { return }
-                                    store.sendCommand("party create2 \(n)")
-                                    newPartyNameDraft = ""
-                                }
-                            }
-                            ForEach(Array(store.serverPartyList.enumerated()), id: \.offset) { _, p in
-                                HStack {
-                                    Text("\(p.name) (\(p.count)人)")
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Spacer()
-                                    WuxiaActionChip("申请入帮", style: .secondary) {
-                                        store.sendCommand("party join \(p.name)")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            .padding(14)
-        }
-    }
-
-    // MARK: - 4. 江湖风云榜 (`dialog: "stats"`)
-
-    private var leaderboardView: some View {
-        VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    let cats: [(String, String)] = [
-                        ("stats score", "战力"),
-                        ("stats top", "首席"),
-                        ("stats weapon", "神兵"),
-                        ("stats exp", "经验"),
-                        ("stats mp", "内力"),
-                        ("stats money", "富豪")
-                    ]
-                    ForEach(0..<cats.count, id: \.self) { idx in
-                        let cmd = cats[idx].0
-                        let title = cats[idx].1
-                        WuxiaActionChip(title, style: rankCategoryCmd == cmd ? .primary : .secondary) {
-                            rankCategoryCmd = cmd
-                            store.sendCommand(cmd)
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 6)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-
-            if !store.leaderboardSubInfo.isEmpty {
-                Text(store.leaderboardSubInfo)
-                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                    .padding(.bottom, 4)
-            }
-
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    ForEach(store.leaderboardRows) { row in
-                        WuxiaCard(padding: 11) {
-                            HStack(spacing: 12) {
-                                Text("#\(row.rank)")
-                                    .font(WuxiaTheme.monoNumberFont)
-                                    .foregroundStyle(row.rank <= 3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                                    .frame(width: 36, alignment: .leading)
-
-                                Text(MudRichText.parse(row.rawName).attributed)
-                                    .font(WuxiaTheme.subheadlineFont)
-
-                                Spacer()
-
-                                Text(MudRichText.stripAllTags(row.rawValue))
-                                    .font(WuxiaTheme.monoNumberFont)
-                                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 20)
-            }
-        }
-    }
-
-    // MARK: - 5. 机关挂机引擎（服务端设置 + 常亮防熄屏 + 触发器 + 宏录制 + JavaScriptCore 脚本 + 切号）
-
-    private var automationAndSettingsView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                // 系统与防熄屏挂机选项
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("挂机护航与账号管理")
-                            .font(WuxiaTheme.sectionSerifFont)
-
-                        Toggle("挂机屏幕常亮（防 iOS 自动锁屏断流）", isOn: $store.keepScreenAwake)
-                            .font(WuxiaTheme.subheadlineFont)
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { rule.isEnabled },
+                                set: { store.automation.setTriggerEnabled(id: rule.id, isEnabled: $0) }
+                            ))
+                            .labelsHidden()
                             .tint(WuxiaTheme.cinnabarRed)
 
-                        serverSettingToggle(key: "auto_get", title: "战后自动拾取战利品")
-                        serverSettingToggle(key: "auto_pfm", title: "战斗自动施展绝招")
-                        serverSettingToggle(key: "auto_work", title: "精力恢复自动续接采集/修炼")
-                        serverSettingToggle(key: "ban_pk", title: "江湖免战牌（拒绝切磋/PK）")
-
-                        Divider()
-
-                        HStack(spacing: 10) {
-                            WuxiaActionChip("保存存档", systemImage: "externaldrive.fill", style: .secondary) {
-                                store.sendCommand("save")
+                            Button {
+                                store.automation.removeTrigger(id: rule.id)
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                    .frame(width: 40, height: 38)
                             }
-                            Spacer()
-                            WuxiaActionChip("切换账号 / 退出", systemImage: "rectangle.portrait.and.arrow.right", style: .danger) {
-                                store.logoutToAuth()
-                            }
+                            .buttonStyle(.plain)
                         }
                     }
-                }
 
-                // 宏录制与一键重放
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("跑图/连招宏录制")
-                                .font(WuxiaTheme.sectionSerifFont)
-                            Spacer()
-                            Text("已录 \(store.automation.recordedMacroCommands.count) 步")
-                                .font(WuxiaTheme.captionFont)
-                                .foregroundStyle(WuxiaTheme.secondaryInk)
-                        }
-                        HStack(spacing: 10) {
-                            WuxiaActionChip(
-                                store.automation.isRecordingMacro ? "停止录制" : "开始录制",
-                                systemImage: "record.circle",
-                                style: store.automation.isRecordingMacro ? .danger : .primary
-                            ) {
-                                store.automation.toggleMacroRecording()
-                            }
-                            WuxiaActionChip("回放宏指令", systemImage: "play.fill", style: .gold) {
-                                store.automation.replayMacro()
-                            }
-                        }
-                    }
-                }
+                    Divider()
 
-                // 原生正则/关键字触发器
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("日志触发器（自动响应战报）")
-                            .font(WuxiaTheme.sectionSerifFont)
+                    TextField("规则名称（如：残血逃跑）", text: $newTriggerName)
+                        .font(WuxiaTheme.subheadlineFont)
+                        .padding(.horizontal, 10).frame(minHeight: 40)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
+                    TextField("触发文本或正则（如：气血不足）", text: $newTriggerPattern)
+                        .font(WuxiaTheme.subheadlineFont)
+                        .padding(.horizontal, 10).frame(minHeight: 40)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
+                    TextField("响应指令，用 ; 分隔（如：go south;liaoshang）", text: $newTriggerCmds)
+                        .font(WuxiaTheme.subheadlineFont)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .padding(.horizontal, 10).frame(minHeight: 40)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
+                    Toggle("使用正则表达式匹配", isOn: $newTriggerIsRegex)
+                        .font(WuxiaTheme.captionFont)
 
-                        ForEach(store.automation.triggers) { rule in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(rule.name)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Text("匹配「\(rule.pattern)」→ \(rule.responseCommands)")
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                                }
-                                Spacer()
-                                Toggle("", isOn: Binding(
-                                    get: { rule.isEnabled },
-                                    set: { store.automation.setTriggerEnabled(id: rule.id, isEnabled: $0) }
-                                ))
-                                .labelsHidden()
-                                .tint(WuxiaTheme.cinnabarRed)
-
-                                Button {
-                                    store.automation.removeTrigger(id: rule.id)
-                                } label: {
-                                    Image(systemName: "trash")
-                                        .foregroundStyle(WuxiaTheme.mutedInk)
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-
-                        Divider()
-
-                        TextField("规则名称（如：残血逃跑）", text: $newTriggerName)
-                            .padding(.horizontal, 10).frame(minHeight: 44)
-                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
-                        TextField("触发文本或正则（如：气血不足）", text: $newTriggerPattern)
-                            .padding(.horizontal, 10).frame(minHeight: 44)
-                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
-                        TextField("响应指令，多条用 ; 分隔（如：go south;liaoshang）", text: $newTriggerCmds)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .padding(.horizontal, 10).frame(minHeight: 44)
-                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
-                        Toggle("使用正则表达式匹配", isOn: $newTriggerIsRegex)
-                            .font(WuxiaTheme.captionFont)
-
-                        WuxiaActionChip("添加触发器规则", systemImage: "plus.circle.fill", style: .gold) {
-                            guard !newTriggerPattern.isEmpty, !newTriggerCmds.isEmpty else { return }
-                            store.automation.triggers.append(
-                                MudTriggerRule(
-                                    name: newTriggerName.isEmpty ? newTriggerPattern : newTriggerName,
-                                    pattern: newTriggerPattern,
-                                    isRegex: newTriggerIsRegex,
-                                    responseCommands: newTriggerCmds,
-                                    isEnabled: true
-                                )
+                    WuxiaActionChip("添加触发器规则", systemImage: "plus.circle.fill", style: .gold) {
+                        guard !newTriggerPattern.isEmpty, !newTriggerCmds.isEmpty else { return }
+                        store.automation.triggers.append(
+                            MudTriggerRule(
+                                name: newTriggerName.isEmpty ? newTriggerPattern : newTriggerName,
+                                pattern: newTriggerPattern,
+                                isRegex: newTriggerIsRegex,
+                                responseCommands: newTriggerCmds,
+                                isEnabled: true
                             )
-                            newTriggerName = ""; newTriggerPattern = ""; newTriggerCmds = ""
-                        }
-                    }
-                }
-
-                // JavaScriptCore 定时挂机脚本工作台
-                WuxiaCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("JavaScriptCore 挂机脚本工坊")
-                                .font(WuxiaTheme.sectionSerifFont)
-                            Spacer()
-                            Circle()
-                                .fill(store.automation.isScriptRunning ? WuxiaTheme.jadeGreen : WuxiaTheme.mutedInk)
-                                .frame(width: 9, height: 9)
-                        }
-
-                        TextEditor(text: Binding(
-                            get: { store.automation.userScriptSource },
-                            set: { store.automation.userScriptSource = $0 }
-                        ))
-                        .font(.system(.caption, design: .monospaced))
-                        .frame(minHeight: 150)
-                        .padding(6)
-                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
-
-                        HStack(spacing: 8) {
-                            if store.automation.isScriptRunning {
-                                WuxiaActionChip("停止循环", systemImage: "stop.fill", style: .danger) {
-                                    store.automation.stopScript()
-                                }
-                            } else {
-                                WuxiaActionChip("启动循环 (3s)", systemImage: "play.circle.fill", style: .primary) {
-                                    store.automation.startLoopScript(intervalSeconds: 3.0)
-                                }
-                            }
-                            WuxiaActionChip("单次调试", systemImage: "bolt.fill", style: .gold) {
-                                store.automation.runOnce()
-                            }
-                        }
-
-                        if !store.automation.scriptLogs.isEmpty {
-                            VStack(alignment: .leading, spacing: 3) {
-                                ForEach(Array(store.automation.scriptLogs.suffix(6)), id: \.self) { line in
-                                    Text(line)
-                                        .font(.caption2.monospaced())
-                                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                                }
-                            }
-                            .padding(8)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
-                        }
+                        )
+                        newTriggerName = ""; newTriggerPattern = ""; newTriggerCmds = ""
                     }
                 }
             }
-            .padding(14)
+        }
+    }
+
+    private var jsScriptWorkshopCard: some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("JavaScriptCore 挂机脚本工坊")
+                        .font(WuxiaTheme.sectionSerifFont)
+                    Spacer()
+                    Circle()
+                        .fill(store.automation.isScriptRunning ? WuxiaTheme.jadeGreen : WuxiaTheme.mutedInk)
+                        .frame(width: 9, height: 9)
+                }
+
+                TextEditor(text: Binding(
+                    get: { store.automation.userScriptSource },
+                    set: { store.automation.userScriptSource = $0 }
+                ))
+                .font(.system(size: 12, design: .monospaced))
+                .frame(minHeight: 170)
+                .padding(6)
+                .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+
+                HStack(spacing: 8) {
+                    if store.automation.isScriptRunning {
+                        WuxiaActionChip("停止循环", systemImage: "stop.fill", style: .danger) {
+                            store.automation.stopScript()
+                        }
+                    } else {
+                        WuxiaActionChip("启动循环 (3s)", systemImage: "play.circle.fill", style: .primary) {
+                            store.automation.startLoopScript(intervalSeconds: 3.0)
+                        }
+                    }
+                    WuxiaActionChip("单次调试", systemImage: "bolt.fill", style: .gold) {
+                        store.automation.runOnce()
+                    }
+                }
+
+                if !store.automation.scriptLogs.isEmpty {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(Array(store.automation.scriptLogs.suffix(8)), id: \.self) { line in
+                            Text(line)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                        }
+                    }
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
         }
     }
 

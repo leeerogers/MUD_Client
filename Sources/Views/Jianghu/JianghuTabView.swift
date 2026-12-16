@@ -117,20 +117,6 @@ struct JianghuTabView: View {
             .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
 
             Button {
-                compassInitialSegment = 2
-                store.sendCommand("jh", fromAutomation: true)
-                isShowingCompassSheet = true
-            } label: {
-                Label("快行", systemImage: "paperplane.fill")
-                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 44, minHeight: 40)
-                    .background(WuxiaTheme.bronzeGold.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-
-            Button {
                 compassInitialSegment = 1
                 let prefix = store.roomPath.split(separator: "/").first.map(String.init) ?? "yz"
                 store.sendCommand("map \(prefix)", fromAutomation: true)
@@ -140,7 +126,7 @@ struct JianghuTabView: View {
                     .font(WuxiaTheme.captionFont.weight(.semibold))
                     .foregroundStyle(.white)
                     .padding(.horizontal, 10)
-                    .frame(minWidth: 44, minHeight: 40)
+                    .frame(minWidth: 44, minHeight: 38)
                     .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 10))
             }
             .buttonStyle(.plain)

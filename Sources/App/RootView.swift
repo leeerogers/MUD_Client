@@ -109,7 +109,9 @@ struct RootView: View {
     }
 }
 
-/// 七栏超薄扁平底导壳层（替代臃肿的原生 83pt UITabBar，大幅压低底栏高度，并将人物/商城/拍卖拆分为独立一级分页，NPC 商铺与师父授业均就地弹窗）
+/// 底部双排十格紧凑导航壳层：
+/// 第一排：江湖 · 人物 · 武学 · 坊市 · 秘境
+/// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关（原「门庭」五大分类全部拆出独立直达）
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
 
@@ -127,18 +129,28 @@ struct MainTabShellView: View {
                         MartialTabView(store: store)
                     case .market:
                         MarketTabView(store: store)
-                    case .courtyard:
-                        CourtyardTabView(store: store)
+                    case .realms:
+                        JhFastTravelTabView(store: store)
+                    case .tasks:
+                        TasksTabView(store: store)
+                    case .mail:
+                        MailTabView(store: store)
+                    case .social:
+                        SocialTabView(store: store)
+                    case .rank:
+                        LeaderboardTabView(store: store)
+                    case .automation:
+                        AutomationTabView(store: store)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                slimBottomDockBar(bottomSafeInset: bottomSafe)
+                twoRowCompactDockBar(bottomSafeInset: bottomSafe)
             }
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        // NPC 商铺与师父授业在当前所处页面直接弹出抽屉，绝不强制切去行囊或武学页
+        // NPC 商铺与师父授业在当前所处页面直接弹出抽屉
         .sheet(isPresented: $store.isShowingVendorSheet) {
             VendorShopSheet(store: store)
                 .presentationDetents([.medium, .large])
@@ -151,56 +163,75 @@ struct MainTabShellView: View {
         }
     }
 
-    private func slimBottomDockBar(bottomSafeInset: CGFloat) -> some View {
-        let badgeCount = store.unreadMailCount + (store.hasUnreadEventBadge ? 1 : 0)
-        // 紧贴底部安全区（比系统默认 TabBar 矮约 28pt，同时避开 Home Indicator 手势条）
+    private func twoRowCompactDockBar(bottomSafeInset: CGFloat) -> some View {
         let compactBottomPad = bottomSafeInset > 0 ? max(10, bottomSafeInset - 16) : 6
 
         return VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 0) {
-                ForEach(MudMainTab.allCases) { tab in
-                    let isSelected = store.selectedTab == tab
-                    Button {
-                        guard store.selectedTab != tab else { return }
-                        WuxiaHaptics.lightTap()
-                        store.selectedTab = tab
-                        triggerTabRefresh(for: tab)
-                    } label: {
-                        VStack(spacing: 2) {
-                            ZStack(alignment: .topTrailing) {
-                                Image(systemName: tab.sfSymbol)
-                                    .font(.system(size: 14, weight: isSelected ? .bold : .medium))
-                                    .frame(height: 16)
-
-                                if tab == .courtyard && badgeCount > 0 {
-                                    Circle()
-                                        .fill(WuxiaTheme.cinnabarRed)
-                                        .frame(width: 7, height: 7)
-                                        .offset(x: 5, y: -2)
-                                }
-                            }
-
-                            Text(tab.title)
-                                .font(.system(size: 11, weight: isSelected ? .bold : .medium))
-                                .lineLimit(1)
-                        }
-                        .foregroundStyle(isSelected ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                        .frame(maxWidth: .infinity, minHeight: 36, maxHeight: 36)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(isSelected ? WuxiaTheme.cinnabarRed.opacity(0.11) : Color.clear)
-                                .padding(.horizontal, 3)
-                        )
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                }
+            VStack(spacing: 4) {
+                dockRow(tabs: MudMainTab.topRow)
+                dockRow(tabs: MudMainTab.bottomRow)
             }
-            .padding(.horizontal, 4)
-            .padding(.top, 4)
+            .padding(.horizontal, 8)
+            .padding(.top, 5)
             .padding(.bottom, compactBottomPad)
             .background(WuxiaTheme.cardBackground)
+        }
+    }
+
+    private func dockRow(tabs: [MudMainTab]) -> some View {
+        HStack(spacing: 5) {
+            ForEach(tabs) { tab in
+                let isSelected = store.selectedTab == tab
+                let showDot = shouldShowBadge(for: tab)
+
+                Button {
+                    guard store.selectedTab != tab else { return }
+                    WuxiaHaptics.lightTap()
+                    store.selectedTab = tab
+                    triggerTabRefresh(for: tab)
+                } label: {
+                    ZStack(alignment: .topTrailing) {
+                        HStack(spacing: 3) {
+                            Image(systemName: tab.sfSymbol)
+                                .font(.system(size: 10.5, weight: isSelected ? .bold : .medium))
+                            Text(tab.title)
+                                .font(.system(size: 12, weight: isSelected ? .bold : .medium))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isSelected ? Color.white : WuxiaTheme.primaryInk)
+                        .frame(maxWidth: .infinity, minHeight: 28, maxHeight: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(isSelected ? WuxiaTheme.cinnabarRed : WuxiaTheme.elevatedSlotBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(isSelected ? WuxiaTheme.cinnabarRed : WuxiaTheme.hairlineBorder, lineWidth: 0.8)
+                        )
+
+                        if showDot {
+                            Circle()
+                                .fill(isSelected ? Color.white : WuxiaTheme.cinnabarRed)
+                                .frame(width: 6, height: 6)
+                                .padding(3)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func shouldShowBadge(for tab: MudMainTab) -> Bool {
+        switch tab {
+        case .tasks:
+            return store.hasUnreadEventBadge || store.tasks.contains(where: { $0.state == 2 })
+        case .mail:
+            return store.unreadMailCount > 0
+        default:
+            return false
         }
     }
 
@@ -218,9 +249,21 @@ struct MainTabShellView: View {
         case .market:
             store.sendCommand("shop", fromAutomation: true)
             store.sendCommand("pm list", fromAutomation: true)
-        case .courtyard:
+        case .realms:
+            store.sendCommand("jh", fromAutomation: true)
+        case .tasks:
             store.sendCommand("tasks", fromAutomation: true)
+            store.sendCommand("events", fromAutomation: true)
+        case .mail:
             store.sendCommand("message", fromAutomation: true)
+        case .social:
+            store.sendCommand("relation", fromAutomation: true)
+            store.sendCommand("team", fromAutomation: true)
+            store.sendCommand("party load", fromAutomation: true)
+        case .rank:
+            store.sendCommand("stats score", fromAutomation: true)
+        case .automation:
+            break
         }
     }
 }
