@@ -54,45 +54,70 @@ struct ChannelChatSheet: View {
 
                 Divider()
 
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        if filteredMessages.isEmpty {
-                            Text("暂无该频道传音")
-                                .font(WuxiaTheme.subheadlineFont)
-                                .foregroundStyle(WuxiaTheme.mutedInk)
-                                .padding(.top, 40)
-                                .frame(maxWidth: .infinity, alignment: .center)
-                        } else {
-                            ForEach(filteredMessages) { msg in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(msg.channelLabel)
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(WuxiaTheme.bronzeGold, in: RoundedRectangle(cornerRadius: 4))
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if filteredMessages.isEmpty {
+                                Text("暂无该频道传音")
+                                    .font(WuxiaTheme.subheadlineFont)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                    .padding(.top, 40)
+                                    .frame(maxWidth: .infinity, alignment: .center)
+                            } else {
+                                ForEach(filteredMessages) { msg in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack(spacing: 6) {
+                                            Text(msg.channelLabel)
+                                                .font(.caption2.weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(WuxiaTheme.bronzeGold, in: RoundedRectangle(cornerRadius: 4))
 
-                                        if !msg.familyName.isEmpty {
-                                            Text(msg.familyName)
-                                                .font(.caption2)
-                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            if !msg.familyName.isEmpty {
+                                                Text(msg.familyName)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            }
+
+                                            Text(msg.senderName)
+                                                .font(WuxiaTheme.subheadlineFont)
+                                                .foregroundStyle(WuxiaTheme.primaryInk)
                                         }
-
-                                        Text(msg.senderName)
-                                            .font(WuxiaTheme.subheadlineFont)
-                                            .foregroundStyle(WuxiaTheme.primaryInk)
+                                        Text(MudRichText.parse(msg.rawContent).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
                                     }
-                                    Text(MudRichText.parse(msg.rawContent).attributed)
-                                        .font(WuxiaTheme.logBodyFont)
+                                    .padding(10)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
+                                    .id(msg.id)
                                 }
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 12))
                             }
+
+                            Color.clear
+                                .frame(height: 2)
+                                .id("__CHAT_BOTTOM__")
+                        }
+                        .padding(14)
+                    }
+                    .onAppear {
+                        if store.autoScrollLog {
+                            scrollChatToBottom(proxy: proxy, animated: false)
                         }
                     }
-                    .padding(14)
+                    .onChange(of: filteredMessages.last?.id) { _, _ in
+                        guard store.autoScrollLog else { return }
+                        scrollChatToBottom(proxy: proxy, animated: false)
+                    }
+                    .onChange(of: filterChannel) { _, _ in
+                        guard store.autoScrollLog else { return }
+                        scrollChatToBottom(proxy: proxy, animated: false)
+                    }
+                    .onChange(of: store.autoScrollLog) { _, isEnabled in
+                        if isEnabled {
+                            scrollChatToBottom(proxy: proxy, animated: true)
+                        }
+                    }
                 }
 
                 Divider()
@@ -134,9 +159,41 @@ struct ChannelChatSheet: View {
             .navigationTitle("江湖传音")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        store.autoScrollLog.toggle()
+                    } label: {
+                        Text(store.autoScrollLog ? "自动滚:开" : "自动滚:关")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(store.autoScrollLog ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
+            }
+        }
+    }
+
+    private func scrollChatToBottom(proxy: ScrollViewProxy, animated: Bool) {
+        if animated {
+            DispatchQueue.main.async {
+                withAnimation(.easeOut(duration: 0.18)) {
+                    proxy.scrollTo("__CHAT_BOTTOM__", anchor: .bottom)
+                }
+            }
+        } else {
+            let snap = {
+                var tx = Transaction()
+                tx.disablesAnimations = true
+                withTransaction(tx) {
+                    proxy.scrollTo("__CHAT_BOTTOM__", anchor: .bottom)
+                }
+            }
+            snap()
+            DispatchQueue.main.async {
+                snap()
             }
         }
     }

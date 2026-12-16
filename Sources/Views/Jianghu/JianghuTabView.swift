@@ -12,7 +12,7 @@ struct JianghuTabView: View {
     @State private var isShowingChatSheet: Bool = false
     @State private var isShowingCommandInput: Bool = false
     @State private var rawCommandDraft: String = ""
-    @State private var autoScrollLockedToBottom: Bool = true
+    @State private var isLogNearBottom: Bool = true
 
     private struct ResolvedExitSlot {
         let dirCommand: String
@@ -489,147 +489,185 @@ struct JianghuTabView: View {
         .background(WuxiaTheme.bronzeGold.opacity(0.10))
     }
 
-    // MARK: - 5. 频道单行紧凑跑马灯
+    // MARK: - 5. 频道单行紧凑跑马灯 + 信息流自动滚动开关
 
     private var channelTickerBar: some View {
-        Button {
-            store.unreadChatCount = 0
-            isShowingChatSheet = true
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "bubble.left.and.bubble.right.fill")
-                    .font(.caption2)
-                    .foregroundStyle(WuxiaTheme.bronzeGold)
+        HStack(spacing: 8) {
+            Button {
+                store.unreadChatCount = 0
+                isShowingChatSheet = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.caption2)
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
 
-                if let latest = store.chatMessages.last {
-                    Text("[\(latest.channelLabel)] \(latest.senderName)：\(MudRichText.stripAllTags(latest.rawContent))")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                        .lineLimit(1)
-                } else {
-                    Text("江湖传音 · 点击发言")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                if store.unreadChatCount > 0 {
-                    Text("\(min(99, store.unreadChatCount))")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 1)
-                        .background(WuxiaTheme.cinnabarRed, in: Capsule())
-                }
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 32, maxHeight: 34)
-            .background(WuxiaTheme.elevatedSlotBackground.opacity(0.65))
-        }
-        .buttonStyle(.plain)
-    }
-
-    // MARK: - 6. 虚拟化富文本战斗与剧情日志流（支持刷屏自动折叠 ×N 与精准底部哨兵）
-
-    private var combatLogStream: some View {
-        ScrollViewReader { proxy in
-            ZStack(alignment: .bottomTrailing) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 4) {
-                        ForEach(store.logLines) { line in
-                            logRow(line)
-                                .id(line.id)
-                        }
-                        Color.clear
-                            .frame(height: 4)
-                            .id("__BOTTOM__")
-                            .onAppear {
-                                autoScrollLockedToBottom = true
-                            }
-                            .onDisappear {
-                                autoScrollLockedToBottom = false
-                            }
+                    if let latest = store.chatMessages.last {
+                        Text("[\(latest.channelLabel)] \(latest.senderName)：\(MudRichText.stripAllTags(latest.rawContent))")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                            .lineLimit(1)
+                    } else {
+                        Text("江湖传音 · 点击发言")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .lineLimit(1)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onChange(of: store.logLines.last?.id) { _, _ in
-                    guard autoScrollLockedToBottom else { return }
-                    proxy.scrollTo("__BOTTOM__", anchor: .bottom)
-                }
 
-                if !autoScrollLockedToBottom && store.logLines.count > 12 {
-                    Button {
-                        autoScrollLockedToBottom = true
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            proxy.scrollTo("__BOTTOM__", anchor: .bottom)
-                        }
-                    } label: {
-                        Label("最新", systemImage: "arrow.down.to.line")
-                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                    Spacer(minLength: 2)
+
+                    if store.unreadChatCount > 0 {
+                        Text("\(min(99, store.unreadChatCount))")
+                            .font(.caption2.weight(.bold))
                             .foregroundStyle(.white)
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 38)
-                            .background(WuxiaTheme.cinnabarRed, in: Capsule())
-                            .shadow(radius: 5)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(10)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func logRow(_ line: MudLogLine) -> some View {
-        if let divider = line.parsed.dividerTitle {
-            HStack(spacing: 8) {
-                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
-                Text(divider)
-                    .font(WuxiaTheme.captionFont.weight(.bold))
-                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
-            }
-            .padding(.vertical, 3)
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(line.parsed.attributed)
-                        .font(WuxiaTheme.logBodyFont)
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
-
-                    if line.repeatCount > 1 {
-                        Text("×\(line.repeatCount)")
-                            .font(.system(.caption2, design: .monospaced, weight: .bold))
-                            .foregroundStyle(WuxiaTheme.bronzeGold)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
-                            .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                            .background(WuxiaTheme.cinnabarRed, in: Capsule())
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 34)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
 
-                if !line.parsed.inlineCommands.isEmpty || !line.attachedCommands.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(line.parsed.inlineCommands) { ic in
-                                WuxiaActionChip(ic.label, style: .gold) {
-                                    store.sendCommand(ic.command)
+            Button {
+                WuxiaHaptics.lightTap()
+                store.autoScrollLog.toggle()
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: store.autoScrollLog ? "arrow.down.circle.fill" : "pause.circle.fill")
+                        .font(.system(size: 11, weight: .bold))
+                    Text(store.autoScrollLog ? "自动滚:开" : "自动滚:关")
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(store.autoScrollLog ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(
+                    Capsule()
+                        .fill(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.14) : WuxiaTheme.bronzeGold.opacity(0.15))
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.55) : WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 0.8)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(store.autoScrollLog ? "信息自动滚动已开启，点击关闭" : "信息自动滚动已关闭，点击开启")
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 32, maxHeight: 34)
+        .background(WuxiaTheme.elevatedSlotBackground.opacity(0.65))
+    }
+
+    // MARK: - 6. 富文本战斗与剧情日志流（精确高度布局 + 可选自动滚屏开关 + 刷屏自动折叠 ×N）
+
+    private var combatLogStream: some View {
+        GeometryReader { outerGeo in
+            ScrollViewReader { proxy in
+                ZStack(alignment: .bottomTrailing) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(store.logLines) { line in
+                                EquatableMudLogRow(line: line) { cmd in
+                                    store.sendCommand(cmd)
                                 }
+                                .equatable()
+                                .id(line.id)
                             }
-                            ForEach(line.attachedCommands) { btn in
-                                WuxiaActionChip(btn.name, style: .primary) {
-                                    store.sendCommand(btn.cmd)
-                                }
-                            }
+
+                            Color.clear
+                                .frame(height: 2)
+                                .id("__BOTTOM__")
+                                .background(
+                                    GeometryReader { bottomGeo in
+                                        let dist = bottomGeo.frame(in: .named("MudLogScrollSpace")).maxY - outerGeo.size.height
+                                        Color.clear.preference(key: LogNearBottomPreferenceKey.self, value: dist <= 40)
+                                    }
+                                )
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    }
+                    .coordinateSpace(name: "MudLogScrollSpace")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onPreferenceChange(LogNearBottomPreferenceKey.self) { nearBottom in
+                        isLogNearBottom = nearBottom
+                        if nearBottom && store.pausedUnreadLogCount > 0 {
+                            store.pausedUnreadLogCount = 0
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
+                    .onAppear {
+                        if store.autoScrollLog {
+                            scrollToBottomNow(proxy: proxy, animated: false, requireAutoEnabled: true)
+                        }
+                    }
+                    .onChange(of: store.logScrollRevision) { _, _ in
+                        guard store.autoScrollLog else { return }
+                        scrollToBottomNow(proxy: proxy, animated: false, requireAutoEnabled: true)
+                    }
+                    .onChange(of: store.autoScrollLog) { _, isEnabled in
+                        if isEnabled {
+                            scrollToBottomNow(proxy: proxy, animated: true, requireAutoEnabled: true)
+                        }
+                    }
+                    .onChange(of: Int(outerGeo.size.height)) { _, _ in
+                        guard store.autoScrollLog else { return }
+                        scrollToBottomNow(proxy: proxy, animated: false, requireAutoEnabled: true)
+                    }
+
+                    let shouldShowJumpLatest = !store.logLines.isEmpty && (!isLogNearBottom || store.pausedUnreadLogCount > 0)
+                    if shouldShowJumpLatest {
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            store.pausedUnreadLogCount = 0
+                            scrollToBottomNow(proxy: proxy, animated: true, requireAutoEnabled: false)
+                        } label: {
+                            let badge = store.pausedUnreadLogCount > 0 ? " (\(min(999, store.pausedUnreadLogCount)))" : ""
+                            Label("最新\(badge)", systemImage: "arrow.down.to.line")
+                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 34)
+                                .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                                .shadow(radius: 4)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(10)
+                    }
                 }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func scrollToBottomNow(proxy: ScrollViewProxy, animated: Bool, requireAutoEnabled: Bool) {
+        if animated {
+            DispatchQueue.main.async {
+                if requireAutoEnabled && !store.autoScrollLog { return }
+                performScroll(proxy: proxy, animated: true)
+            }
+        } else {
+            performScroll(proxy: proxy, animated: false)
+            DispatchQueue.main.async {
+                if requireAutoEnabled && !store.autoScrollLog { return }
+                performScroll(proxy: proxy, animated: false)
+            }
+        }
+    }
+
+    private func performScroll(proxy: ScrollViewProxy, animated: Bool) {
+        if animated {
+            withAnimation(.easeOut(duration: 0.18)) {
+                proxy.scrollTo("__BOTTOM__", anchor: .bottom)
+            }
+        } else {
+            var tx = Transaction()
+            tx.disablesAnimations = true
+            withTransaction(tx) {
+                proxy.scrollTo("__BOTTOM__", anchor: .bottom)
             }
         }
     }
@@ -904,5 +942,71 @@ struct JianghuTabView: View {
         guard !cmd.isEmpty else { return }
         store.sendCommand(cmd)
         rawCommandDraft = ""
+    }
+}
+
+private struct LogNearBottomPreferenceKey: PreferenceKey {
+    static var defaultValue: Bool = true
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = nextValue()
+    }
+}
+
+private struct EquatableMudLogRow: View, Equatable {
+    let line: MudLogLine
+    let onSendCommand: (String) -> Void
+
+    static func == (lhs: EquatableMudLogRow, rhs: EquatableMudLogRow) -> Bool {
+        lhs.line == rhs.line
+    }
+
+    var body: some View {
+        if let divider = line.parsed.dividerTitle {
+            HStack(spacing: 8) {
+                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
+                Text(divider)
+                    .font(WuxiaTheme.captionFont.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                Rectangle().fill(WuxiaTheme.bronzeGold.opacity(0.35)).frame(height: 1)
+            }
+            .padding(.vertical, 3)
+        } else {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(line.parsed.attributed)
+                        .font(WuxiaTheme.logBodyFont)
+                        .lineSpacing(2)
+                        .textSelection(.enabled)
+
+                    if line.repeatCount > 1 {
+                        Text("×\(line.repeatCount)")
+                            .font(.system(.caption2, design: .monospaced, weight: .bold))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                if !line.parsed.inlineCommands.isEmpty || !line.attachedCommands.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(line.parsed.inlineCommands) { ic in
+                                WuxiaActionChip(ic.label, style: .gold) {
+                                    onSendCommand(ic.command)
+                                }
+                            }
+                            ForEach(line.attachedCommands) { btn in
+                                WuxiaActionChip(btn.name, style: .primary) {
+                                    onSendCommand(btn.cmd)
+                                }
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }

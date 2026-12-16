@@ -73,7 +73,9 @@ public final class MudGameStore {
     private let profilesKey = "wushen_server_profiles_v2"
     private let selectedProfileKey = "wushen_selected_profile_id_v2"
     private let keepAwakeKey = "wushen_keep_screen_awake_v1"
-    private let maxLogCapacity = 420
+    private let autoScrollLogKey = "wushen_auto_scroll_log_v1"
+    private let maxLogCapacity = 300
+    private let maxPausedLogCapacity = 900
 
     // MARK: - 服务器与账号会话状态
 
@@ -132,6 +134,20 @@ public final class MudGameStore {
     public var activeEntitySheet: MudEntityDetail?
 
     public var logLines: [MudLogLine] = []
+    public var autoScrollLog: Bool = true {
+        didSet {
+            UserDefaults.standard.set(autoScrollLog, forKey: autoScrollLogKey)
+            if autoScrollLog {
+                pausedUnreadLogCount = 0
+                if logLines.count > maxLogCapacity {
+                    logLines.removeFirst(logLines.count - maxLogCapacity)
+                }
+                logScrollRevision &+= 1
+            }
+        }
+    }
+    public var logScrollRevision: Int = 0
+    public var pausedUnreadLogCount: Int = 0
     private var nextLogId: Int = 1
     private var lastAutoScoreSyncAt: Date = .distantPast
     public var latestContextCommands: [MudCommandButton] = []
@@ -233,6 +249,9 @@ public final class MudGameStore {
         savedAccounts = KeychainVault.loadAccounts()
         if UserDefaults.standard.object(forKey: keepAwakeKey) != nil {
             keepScreenAwake = UserDefaults.standard.bool(forKey: keepAwakeKey)
+        }
+        if UserDefaults.standard.object(forKey: autoScrollLogKey) != nil {
+            autoScrollLog = UserDefaults.standard.bool(forKey: autoScrollLogKey)
         }
 
         wsClient.onPhaseChanged = { [weak self] phase in
@@ -528,6 +547,11 @@ public final class MudGameStore {
            logLines[lastIdx].parsed.inlineCommands.isEmpty,
            logLines[lastIdx].parsed.plainText.trimmingCharacters(in: .whitespacesAndNewlines) == cleanPlain {
             logLines[lastIdx].repeatCount += 1
+            if autoScrollLog {
+                logScrollRevision &+= 1
+            } else {
+                pausedUnreadLogCount += 1
+            }
             automation.evaluateIncomingLog(plainText: parsed.plainText)
             return
         }
@@ -542,8 +566,14 @@ public final class MudGameStore {
         )
         nextLogId += 1
         logLines.append(entry)
-        if logLines.count > maxLogCapacity {
-            logLines.removeFirst(logLines.count - maxLogCapacity)
+        let activeCap = autoScrollLog ? maxLogCapacity : maxPausedLogCapacity
+        if logLines.count > activeCap {
+            logLines.removeFirst(logLines.count - activeCap)
+        }
+        if autoScrollLog {
+            logScrollRevision &+= 1
+        } else {
+            pausedUnreadLogCount += 1
         }
 
         // 同步捕获洗练/熔炼控制台输出以便在锻造抽屉内实时展示
@@ -1815,6 +1845,7 @@ public final class MudGameStore {
         roomEntities = []
         activeEntitySheet = nil
         logLines = []
+        pausedUnreadLogCount = 0
         latestContextCommands = []
         combatSkillSlots = []
         quickItemSlots = []

@@ -142,13 +142,17 @@ public struct MudWarnToast: Identifiable, Equatable, Sendable {
 
 // MARK: - 日志流与聊天频道
 
-public struct MudLogLine: Identifiable, Sendable {
+public struct MudLogLine: Identifiable, Equatable, Sendable {
     public let id: Int
     public let rawText: String
     public let parsed: MudParsedRichText
     public let attachedCommands: [MudCommandButton]
     public let timestamp: Date
     public var repeatCount: Int = 1
+
+    public static func == (lhs: MudLogLine, rhs: MudLogLine) -> Bool {
+        lhs.id == rhs.id && lhs.repeatCount == rhs.repeatCount && lhs.attachedCommands == rhs.attachedCommands
+    }
 }
 
 public struct MudChatMessage: Identifiable, Equatable, Sendable {

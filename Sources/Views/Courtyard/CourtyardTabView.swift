@@ -604,6 +604,10 @@ struct AutomationTabView: View {
                     .font(WuxiaTheme.subheadlineFont)
                     .tint(WuxiaTheme.cinnabarRed)
 
+                Toggle("战报信息自动滚到最新", isOn: $store.autoScrollLog)
+                    .font(WuxiaTheme.subheadlineFont)
+                    .tint(WuxiaTheme.cinnabarRed)
+
                 serverSettingToggle(key: "auto_get", title: "战后自动拾取战利品")
                 serverSettingToggle(key: "auto_pfm", title: "战斗自动施展绝招")
                 serverSettingToggle(key: "auto_work", title: "精力恢复自动续接采集/修炼")
