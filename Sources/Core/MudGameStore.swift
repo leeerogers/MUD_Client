@@ -611,6 +611,10 @@ public final class MudGameStore {
             playerId = data["id"].stringValue
             realmLevel = max(0, min(6, data["level"].intValue))
             userLevel = max(0, data["user_level"].intValue)
+            // 热重连时先清空旧持续状态/战斗态，随后由服务端 check_state 实时覆盖最新状态
+            activityState = nil
+            inCombat = false
+            isDead = false
             if let settingObj = data["setting"].object {
                 var dict: [String: String] = [:]
                 for (k, v) in settingObj {
@@ -621,10 +625,11 @@ public final class MudGameStore {
             wsClient.bindActiveRoleForHotRelogin(playerId)
             sessionStage = .inWorld
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
-            // 初始化拉取动作栏、背包与基础属性
+            // 初始化/重连拉取动作栏、背包、属性与已学武功
             sendCommand("actions", fromAutomation: true)
             sendCommand("pack", fromAutomation: true)
             sendCommand("score", fromAutomation: true)
+            sendCommand("cha", fromAutomation: true)
 
         case "loginerror":
             let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
