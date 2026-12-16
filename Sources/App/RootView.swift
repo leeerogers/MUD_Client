@@ -2,6 +2,7 @@ import SwiftUI
 
 struct RootView: View {
     @Bindable var store: MudGameStore
+    @State private var promptInputDraft: String = ""
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -105,7 +106,75 @@ struct RootView: View {
                 .padding(.horizontal, 28)
                 .frame(maxHeight: .infinity, alignment: .center)
             }
+
+            // 服务端 `wait_input` 原生输入遮罩（洗髓丹 / 先天属性分配 / 改名符 / 追杀令 / 铁匠锻造 / 神兵题名）
+            if let prompt = store.pendingInputPrompt, store.sessionStage == .inWorld {
+                Color.black.opacity(0.45)
+                    .ignoresSafeArea()
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack {
+                        Image(systemName: "square.and.pencil")
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                        Text(prompt.title)
+                            .font(WuxiaTheme.titleSerifFont)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                        Spacer()
+                    }
+
+                    Text(prompt.promptText)
+                        .font(WuxiaTheme.subheadlineFont)
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    TextField(prompt.placeholder, text: $promptInputDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.done)
+                        .onSubmit {
+                            submitPendingPrompt(prompt)
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+
+                    HStack(spacing: 10) {
+                        WuxiaActionChip("取消", style: .secondary) {
+                            store.pendingInputPrompt = nil
+                            store.lastSubmittedInputPrompt = nil
+                            promptInputDraft = ""
+                            store.sendCommand(prompt.cancelCommand)
+                        }
+                        Spacer()
+                        WuxiaActionChip("确认提交", systemImage: "checkmark.circle.fill", style: .primary) {
+                            submitPendingPrompt(prompt)
+                        }
+                    }
+                }
+                .padding(20)
+                .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 1.2)
+                )
+                .padding(.horizontal, 24)
+                .frame(maxHeight: .infinity, alignment: .center)
+                .shadow(color: .black.opacity(0.28), radius: 18, y: 6)
+            }
         }
+        .onChange(of: store.pendingInputPrompt?.id) { _, _ in
+            if store.pendingInputPrompt != nil {
+                promptInputDraft = ""
+            }
+        }
+    }
+
+    private func submitPendingPrompt(_ prompt: MudPendingInputPrompt) {
+        let trimmed = promptInputDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        store.lastSubmittedInputPrompt = prompt
+        store.pendingInputPrompt = nil
+        promptInputDraft = ""
+        store.sendCommand(trimmed)
     }
 }
 
@@ -160,6 +229,16 @@ struct MainTabShellView: View {
         }
         .sheet(isPresented: $store.isShowingMasterSheet) {
             MasterTeachingSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $store.isShowingTradeSheet) {
+            NpcGiveTradeSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $store.isShowingFollowerPackSheet) {
+            FollowerPackSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }

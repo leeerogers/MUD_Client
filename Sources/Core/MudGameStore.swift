@@ -165,8 +165,12 @@ public final class MudGameStore {
     public var chatMessages: [MudChatMessage] = []
     public var unreadChatCount: Int = 0
     public var activeWarnToast: MudWarnToast?
+    public var pendingInputPrompt: MudPendingInputPrompt?
+    public var lastSubmittedInputPrompt: MudPendingInputPrompt?
+    private var pendingConfirmBannerText: String?
+    private var suppressNextRenamePromptUntil: Date = .distantPast
 
-    // MARK: - 行囊、穿戴、随从背包、仓库/商店、拍卖行、商城
+    // MARK: - 行囊、穿戴、随从背包、给予交易、仓库/商店、拍卖行、商城
 
     public var packItems: [MudPackItem] = []
     public var equippedSlots: [Int: MudEquippedSlotItem] = [:]
@@ -179,6 +183,13 @@ public final class MudGameStore {
     public var followerPackOwnerName: String = ""
     public var followerPackItems: [MudPackItem] = []
     public var followerEquippedSlots: [Int: MudEquippedSlotItem] = [:]
+    public var followerPackMoney: Int = 0
+    public var followerPackMaxCapacity: Int = 50
+    public var isShowingFollowerPackSheet: Bool = false
+
+    public var tradeTargetId: String?
+    public var tradeTargetName: String = ""
+    public var isShowingTradeSheet: Bool = false
 
     public var vendorTitle: String = "商铺"
     public var vendorSellerId: String?
@@ -229,6 +240,8 @@ public final class MudGameStore {
     public var teamMembers: [(id: String, name: String)] = []
     public var relationPartnerLabel: String?
     public var relationMasterName: String?
+    public var relationDiscipleName: String?
+    public var relationWeeklyMasterTeamCount: Int = 0
     public var relationFollowers: [MudFollowerWorkItem] = []
 
     public var partyName: String?
@@ -245,6 +258,7 @@ public final class MudGameStore {
 
     public var leaderboardRows: [MudLeaderboardRow] = []
     public var leaderboardSubInfo: String = ""
+    public var leaderboardMyTopRank: Int = 0
 
     // MARK: - 初始化
 
@@ -538,6 +552,7 @@ public final class MudGameStore {
             appendLogFrame("<HIR>神兵题名必须为 2~6 个纯汉字。</HIR>")
             return
         }
+        suppressNextRenamePromptUntil = Date().addingTimeInterval(1.8)
         Task { @MainActor [weak self] in
             self?.sendCommand("rename \(itemId)", fromAutomation: true)
             try? await Task.sleep(nanoseconds: 140_000_000)
@@ -582,6 +597,7 @@ public final class MudGameStore {
             } else {
                 pausedUnreadLogCount += 1
             }
+            detectInteractiveInputPrompt(plainText: parsed.plainText)
             automation.evaluateIncomingLog(plainText: parsed.plainText)
             return
         }
@@ -614,6 +630,7 @@ public final class MudGameStore {
             }
         }
 
+        detectInteractiveInputPrompt(plainText: parsed.plainText)
         automation.evaluateIncomingLog(plainText: parsed.plainText)
     }
 
@@ -702,6 +719,12 @@ public final class MudGameStore {
                 if isShowingMasterSheet && activeMasterId != nil {
                     isShowingMasterSheet = false
                 }
+                if isShowingTradeSheet {
+                    isShowingTradeSheet = false
+                }
+                if isShowingFollowerPackSheet {
+                    isShowingFollowerPackSheet = false
+                }
             }
             roomPath = newPath
             roomName = MudRichText.stripAllTags(data["name"].stringValue)
@@ -752,6 +775,12 @@ public final class MudGameStore {
             if isShowingMasterSheet && activeMasterId == targetId {
                 isShowingMasterSheet = false
             }
+            if isShowingTradeSheet && tradeTargetId == targetId {
+                isShowingTradeSheet = false
+            }
+            if isShowingFollowerPackSheet && followerPackOwnerId == targetId {
+                isShowingFollowerPackSheet = false
+            }
 
         case "item":
             let targetId = data["id"].stringValue
@@ -768,6 +797,10 @@ public final class MudGameStore {
             latestContextCommands = cmds
             if !cmds.isEmpty {
                 appendLogFrame("<HIY>请选择下一步操作：</HIY>", commands: cmds)
+                if let bannerText = pendingConfirmBannerText {
+                    pendingConfirmBannerText = nil
+                    activeWarnToast = MudWarnToast(rawContent: bannerText, commands: cmds)
+                }
             }
 
         case "sc":
@@ -996,6 +1029,16 @@ public final class MudGameStore {
             handlePackDialog(data, isFollower: false)
         case "pack2":
             handlePackDialog(data, isFollower: true)
+        case "trade":
+            let tid = data["target"].stringValue
+            let tname = MudRichText.stripAllTags(data["name"].string ?? "江湖人物")
+            if !tid.isEmpty {
+                tradeTargetId = tid
+                tradeTargetName = tname
+                activeEntitySheet = nil
+                sendCommand("pack", fromAutomation: true)
+                isShowingTradeSheet = true
+            }
         case "list":
             handleListDialog(data)
         case "pm":
@@ -1074,6 +1117,20 @@ public final class MudGameStore {
                 followerPackOwnerId = fid
                 followerPackOwnerName = MudRichText.stripAllTags(fname)
             }
+        } else if isShowingFollowerPackSheet, data["items"].array == nil, data["desc"].string == nil, data["jldesc"].string == nil, data["xqdesc"].string == nil {
+            // 随从背包打开期间，若收到涉及随从物品的增量包则自动重拉随从与主背包，避免误改主角色穿戴
+            if let tid = data["id"].string,
+               followerPackItems.contains(where: { $0.id == tid }) || followerEquippedSlots.values.contains(where: { $0.id == tid }) {
+                if let fid = followerPackOwnerId {
+                    sendCommand("pack \(fid)", fromAutomation: true)
+                }
+                return
+            }
+            if data["uneq"].int != nil, let fid = followerPackOwnerId {
+                sendCommand("pack \(fid)", fromAutomation: true)
+                sendCommand("pack", fromAutomation: true)
+                return
+            }
         }
 
         // 物品详情 / 精炼 / 镶嵌子状态
@@ -1140,6 +1197,10 @@ public final class MudGameStore {
             if isFollower {
                 followerPackItems = parsedItems
                 followerEquippedSlots = parsedEqs
+                if let m = data["money"].int { followerPackMoney = m }
+                if let maxC = data["max_item_count"].int { followerPackMaxCapacity = maxC }
+                activeEntitySheet = nil
+                isShowingFollowerPackSheet = true
             } else {
                 packItems = parsedItems
                 equippedSlots = parsedEqs
@@ -1490,9 +1551,27 @@ public final class MudGameStore {
             }
             return
         }
+        if let bookCols = data["book"].array, !bookCols.isEmpty {
+            let raw = bookCols[0].stringValue
+            let grade = bookCols.count > 1 ? bookCols[1].intValue : 0
+            let idx = bookCols.count > 2 ? bookCols[2].intValue : bookshelfItems.count
+            let entry = MudBookEntry(
+                index: idx,
+                rawName: raw,
+                plainName: MudRichText.stripAllTags(raw),
+                grade: grade
+            )
+            if let pos = bookshelfItems.firstIndex(where: { $0.index == idx }) {
+                bookshelfItems[pos] = entry
+            } else {
+                bookshelfItems.append(entry)
+            }
+            return
+        }
 
         if let lim = data["limit"].int { skillLimit = lim }
         if let skg = data["sk_group"].int { activeSkillGroup = skg }
+        if let potVal = data["pot"].int { myScore.pot = potVal }
 
         if isMasterMode {
             masterOrFollowerTitle = MudRichText.stripAllTags(data["title"].string ?? "请教武学")
@@ -1516,11 +1595,17 @@ public final class MudGameStore {
             } else {
                 learnedSkills.append(parsed)
             }
+            requestThrottledScoreSync(force: true)
             return
         }
         if let removeId = data["remove"].string {
-            learnedSkills.removeAll { $0.id == removeId }
-            sendCommand("actions", fromAutomation: true)
+            if let fid = activeFollowerSkillOwnerId, data["from"].string == fid {
+                masterSkills.removeAll { $0.id == removeId }
+            } else {
+                learnedSkills.removeAll { $0.id == removeId }
+                sendCommand("actions", fromAutomation: true)
+            }
+            requestThrottledScoreSync(force: true)
             return
         }
         if let sid = data["id"].string {
@@ -1605,7 +1690,15 @@ public final class MudGameStore {
         }
         if let sf = data["shifu"].string, !sf.isEmpty {
             relationMasterName = MudRichText.stripAllTags(sf)
+        } else {
+            relationMasterName = nil
         }
+        if let td = data["tudi"].string, !td.isEmpty {
+            relationDiscipleName = MudRichText.stripAllTags(td)
+        } else {
+            relationDiscipleName = nil
+        }
+        relationWeeklyMasterTeamCount = data["st"].intValue
         if let flsArr = data["fls"].array {
             relationFollowers = flsArr.compactMap { row in
                 guard let cols = row.array, cols.count >= 2 else { return nil }
@@ -1647,6 +1740,12 @@ public final class MudGameStore {
     }
 
     private func handleJhDialog(_ data: MudJSONValue) {
+        if data["close"].boolValue {
+            if selectedTab == .realms {
+                selectedTab = .jianghu
+            }
+            return
+        }
         if let fams = data["families"].array {
             jhFamilies = fams.map { MudRichText.stripAllTags($0.stringValue) }
         }
@@ -1692,6 +1791,12 @@ public final class MudGameStore {
     }
 
     private func handleStatsDialog(_ data: MudJSONValue) {
+        if data["close"].boolValue {
+            if selectedTab == .rank {
+                selectedTab = .jianghu
+            }
+            return
+        }
         let sourceRows = data["scores"].array ?? data["tops"].array ?? data["weapons"].array ?? data["items"].array ?? []
         leaderboardRows = sourceRows.enumerated().compactMap { idx, row in
             guard let cols = row.array, cols.count >= 2 else { return nil }
@@ -1703,10 +1808,13 @@ public final class MudGameStore {
                 rawValue: cols[1].stringValue
             )
         }
-        if let sc = data["score"].string {
+        leaderboardMyTopRank = data["top"].int ?? 0
+        if let scInt = data["score"].int {
+            leaderboardSubInfo = "当前个人武学评分：\(scInt)"
+        } else if let sc = data["score"].string, !sc.isEmpty {
             leaderboardSubInfo = MudRichText.stripAllTags(sc)
         } else if let top = data["top"].int {
-            leaderboardSubInfo = top > 0 ? "当前门派排名：第 \(top) 位" : "暂未上榜"
+            leaderboardSubInfo = top > 0 ? "当前榜单排名：第 \(top) 位" : "当前暂未上榜（可挑战前十名）"
         } else {
             leaderboardSubInfo = ""
         }
@@ -1978,6 +2086,129 @@ public final class MudGameStore {
         )
     }
 
+    private func detectInteractiveInputPrompt(plainText: String) {
+        let trimmed = plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+
+        if trimmed.contains("请说出你的先天属性") {
+            activeEntitySheet = nil
+            inspectedPackItem = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "洗髓重塑先天属性",
+                promptText: trimmed,
+                placeholder: "臂力 根骨 身法 悟性（如：20 20 20 20）",
+                cancelCommand: "quxiao"
+            )
+            return
+        }
+        if trimmed.contains("请说出你要增加的先天属性") {
+            activeEntitySheet = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "分配先天属性",
+                promptText: trimmed,
+                placeholder: "臂力 根骨 身法 悟性（如：10 0 0 10）",
+                cancelCommand: "quxiao"
+            )
+            return
+        }
+        if trimmed.contains("请说出你的名字") {
+            activeEntitySheet = nil
+            inspectedPackItem = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "改名符 · 更改名号",
+                promptText: "请输入 2~5 个纯汉字新名字：",
+                placeholder: "例如：沈惊鸿",
+                cancelCommand: "clearwait"
+            )
+            return
+        }
+        if trimmed.contains("请说出你要追杀的玩家的名字") {
+            activeEntitySheet = nil
+            inspectedPackItem = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "门派追杀令",
+                promptText: "请输入要追杀的在线玩家姓名（2~5 个汉字）：",
+                placeholder: "输入目标角色名",
+                cancelCommand: "clearwait"
+            )
+            return
+        }
+        if trimmed.contains("告诉我你要锻造的武器的名字") {
+            activeEntitySheet = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "铁匠铺 · 神兵题名",
+                promptText: "请输入你要锻造的武器名称（2~5 个纯汉字）：",
+                placeholder: "例如：青冥剑",
+                cancelCommand: "cancle"
+            )
+            return
+        }
+        if trimmed.contains("输入你要赋予这件装备的新名称") {
+            guard Date() > suppressNextRenamePromptUntil else { return }
+            activeEntitySheet = nil
+            inspectedPackItem = nil
+            pendingInputPrompt = MudPendingInputPrompt(
+                title: "自制装备题名",
+                promptText: "请输入赋予该装备的新名称（2~6 个纯汉字）：",
+                placeholder: "例如：龙渊神剑",
+                cancelCommand: "cancel"
+            )
+            return
+        }
+
+        // 书架秘籍「条件」查询结果直接以顶部轻提示展示，无需关闭书架窗
+        if trimmed.hasPrefix("一本武功秘籍，里面记载了") {
+            let toast = MudWarnToast(rawContent: trimmed, commands: [])
+            activeWarnToast = toast
+            let toastId = toast.id
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 6_000_000_000)
+                if self?.activeWarnToast?.id == toastId {
+                    self?.activeWarnToast = nil
+                }
+            }
+            return
+        }
+
+        // 若当前处于输入校验报错，更新提示文本并重新弹出输入框，避免卡在 wait_input
+        if let existing = pendingInputPrompt ?? lastSubmittedInputPrompt {
+            let validationErrors = [
+                "臂力需要在", "根骨需要在", "身法需要在", "悟性需要在",
+                "总计需要是", "四项总计需要是", "单项的值",
+                "中文字符", "2-5个汉字", "2~6 个纯汉字", "不能用这个名字", "禁用字词", "已经有人使用了"
+            ]
+            if validationErrors.contains(where: { trimmed.contains($0) }) {
+                let refreshed = MudPendingInputPrompt(
+                    title: existing.title,
+                    promptText: trimmed,
+                    placeholder: existing.placeholder,
+                    cancelCommand: existing.cancelCommand
+                )
+                pendingInputPrompt = refreshed
+                lastSubmittedInputPrompt = refreshed
+                return
+            }
+        }
+
+        // 洗髓丹 / 先天分配进入二次确认时，捕获提示以便搭配随后抵达的 cmds 弹出全局确认浮窗
+        if (trimmed.contains("属性调整为臂力：") || trimmed.contains("增加先天属性设置为臂力：")) && trimmed.contains("是否确认") {
+            pendingInputPrompt = nil
+            lastSubmittedInputPrompt = nil
+            pendingConfirmBannerText = trimmed
+            return
+        }
+
+        let finishMarkers = [
+            "已取消", "停止使用", "属性调整完成", "你的名字已经改为：",
+            "已正式题名为：", "铁匠给你", "追杀令已发出", "好吧，可惜了",
+            "没有这个玩家", "没有恩怨", "没有改名符", "没有洗髓丹", "没有追杀令", "材料不够"
+        ]
+        if finishMarkers.contains(where: { trimmed.contains($0) }) {
+            pendingInputPrompt = nil
+            lastSubmittedInputPrompt = nil
+        }
+    }
+
     private func resetRuntimeWorldState() {
         playerId = ""
         userLevel = 0
@@ -1986,6 +2217,9 @@ public final class MudGameStore {
         activityState = nil
         roomEntities = []
         activeEntitySheet = nil
+        pendingInputPrompt = nil
+        lastSubmittedInputPrompt = nil
+        pendingConfirmBannerText = nil
         logLines = []
         pausedUnreadLogCount = 0
         latestContextCommands = []
@@ -1996,5 +2230,7 @@ public final class MudGameStore {
         inspectedPackItem = nil
         isShowingVendorSheet = false
         isShowingMasterSheet = false
+        isShowingTradeSheet = false
+        isShowingFollowerPackSheet = false
     }
 }

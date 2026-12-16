@@ -88,19 +88,37 @@ struct MartialTabView: View {
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .alert("确认遗忘该门武学？", isPresented: Binding(
-                get: { skillPendingAbandon != nil },
-                set: { if !$0 { skillPendingAbandon = nil } }
-            )) {
-                Button("取消", role: .cancel) { skillPendingAbandon = nil }
-                Button("确认遗忘", role: .destructive) {
-                    if let sk = skillPendingAbandon {
-                        store.sendCommand("fangqi \(sk.id)")
+            .confirmationDialog(
+                "处置武学「\(skillPendingAbandon?.plainName ?? "")」",
+                isPresented: Binding(
+                    get: { skillPendingAbandon != nil },
+                    set: { if !$0 { skillPendingAbandon = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let sk = skillPendingAbandon {
+                    if sk.level > 100 {
+                        Button("重置到 100 级（保留武功并全额返还潜能）") {
+                            store.sendCommand("fangqi \(sk.id) 100")
+                            skillPendingAbandon = nil
+                        }
                     }
+                    if sk.level > 3000 {
+                        Button("重置到 3000 级（返还超出部分潜能）") {
+                            store.sendCommand("fangqi \(sk.id) 3000")
+                            skillPendingAbandon = nil
+                        }
+                    }
+                    Button("彻底遗忘（清空至 0 级）", role: .destructive) {
+                        store.sendCommand("fangqi \(sk.id) ok")
+                        skillPendingAbandon = nil
+                    }
+                }
+                Button("取消", role: .cancel) {
                     skillPendingAbandon = nil
                 }
             } message: {
-                Text("遗忘「\(skillPendingAbandon?.plainName ?? "")」将清空该武功全部等级与熟练度，请谨慎抉择！")
+                Text("100 级以上投入的潜能将按品阶全额返还。")
             }
     }
 
@@ -221,15 +239,17 @@ struct MartialTabView: View {
                                         }
                                     }
                                     Spacer()
-                                    Button {
-                                        skillPendingAbandon = sk
-                                    } label: {
-                                        Text("遗忘")
-                                            .font(WuxiaTheme.captionFont)
-                                            .foregroundStyle(WuxiaTheme.cinnabarRed)
-                                            .frame(minWidth: 44, minHeight: 38)
+                                    if sk.grade >= 1 {
+                                        Button {
+                                            skillPendingAbandon = sk
+                                        } label: {
+                                            Text(sk.level > 100 ? "重置/遗忘" : "遗忘")
+                                                .font(WuxiaTheme.captionFont)
+                                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                                .frame(minWidth: 44, minHeight: 38)
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
                                 }
 
                                 if let info = store.inspectedSkillDesc, info.id == sk.id {
@@ -271,13 +291,16 @@ struct MartialTabView: View {
                     Text("随身秘籍书架")
                         .font(WuxiaTheme.sectionSerifFont)
                     Spacer()
+                    WuxiaActionChip("取回基础秘籍", style: .gold) {
+                        store.sendCommand("sbook clear")
+                    }
                     WuxiaActionChip("刷新", style: .secondary) {
                         store.sendCommand("sbook")
                     }
                 }
 
                 if store.bookshelfItems.isEmpty {
-                    Text("书架中暂无秘籍，可在门派后勤或副本中获取秘籍放入书架。")
+                    Text("书架中暂无秘籍，可在背包点开秘籍选择「存到技能仓库」放入书架。")
                         .font(WuxiaTheme.captionFont)
                         .foregroundStyle(WuxiaTheme.mutedInk)
                         .padding(.top, 28)
@@ -289,6 +312,9 @@ struct MartialTabView: View {
                                 Text(MudRichText.parse(book.rawName).attributed)
                                     .font(WuxiaTheme.subheadlineFont)
                                 Spacer()
+                                WuxiaActionChip("条件", style: .secondary) {
+                                    store.sendCommand("sbook \(book.index)")
+                                }
                                 WuxiaActionChip("研读", style: .primary) {
                                     store.sendCommand("study \(book.index)")
                                 }

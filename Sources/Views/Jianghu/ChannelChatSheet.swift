@@ -7,6 +7,7 @@ struct ChannelChatSheet: View {
 
     @State private var filterChannel: String = "all"
     @State private var sendChannel: String = "chat"
+    @State private var tellTarget: String = ""
     @State private var messageDraft: String = ""
 
     private let filterOptions: [(id: String, name: String)] = [
@@ -14,7 +15,7 @@ struct ChannelChatSheet: View {
         ("chat", "闲聊"),
         ("fam", "门派"),
         ("pty", "帮派"),
-        ("tm", "队伍"),
+        ("tm", "队伍/密语"),
         ("sys", "系统")
     ]
 
@@ -24,7 +25,23 @@ struct ChannelChatSheet: View {
         ("fam", "门派"),
         ("pty", "帮派"),
         ("tm", "队伍"),
+        ("tell", "密语"),
         ("es", "全区")
+    ]
+
+    private let quickEmotes: [(verb: String, label: String)] = [
+        ("微笑", "微笑"),
+        ("哈哈", "哈哈大笑"),
+        ("作揖", "躬身作揖"),
+        ("打招呼", "抱拳问好"),
+        ("佩服", "滔滔景仰"),
+        ("恭喜", "恭喜道贺"),
+        ("感谢", "衷心感谢"),
+        ("好样的", "竖大拇指"),
+        ("无奈", "无奈耸肩"),
+        ("叹气", "深深叹气"),
+        ("大哭", "嚎啕大哭"),
+        ("后会有期", "后会有期")
     ]
 
     private var filteredMessages: [MudChatMessage] {
@@ -80,9 +97,22 @@ struct ChannelChatSheet: View {
                                                     .foregroundStyle(WuxiaTheme.secondaryInk)
                                             }
 
-                                            Text(msg.senderName)
-                                                .font(WuxiaTheme.subheadlineFont)
-                                                .foregroundStyle(WuxiaTheme.primaryInk)
+                                            if !msg.senderName.isEmpty {
+                                                Button {
+                                                    let cleanSender = msg.senderName
+                                                        .replacingOccurrences(of: "(密语)", with: "")
+                                                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                                                    if !cleanSender.isEmpty, cleanSender != store.playerName {
+                                                        tellTarget = cleanSender
+                                                        sendChannel = "tell"
+                                                    }
+                                                } label: {
+                                                    Text(msg.senderName)
+                                                        .font(WuxiaTheme.subheadlineFont)
+                                                        .foregroundStyle(WuxiaTheme.primaryInk)
+                                                }
+                                                .buttonStyle(.plain)
+                                            }
                                         }
                                         Text(MudRichText.parse(msg.rawContent).attributed)
                                             .font(WuxiaTheme.logBodyFont)
@@ -122,34 +152,70 @@ struct ChannelChatSheet: View {
 
                 Divider()
 
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach(0..<sendOptions.count, id: \.self) { idx in
-                            let opt = sendOptions[idx]
-                            Button(opt.name) { sendChannel = opt.cmd }
+                VStack(spacing: 8) {
+                    if sendChannel == "tell" {
+                        HStack(spacing: 8) {
+                            Image(systemName: "person.wave.2.fill")
+                                .font(.caption)
+                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                            Text("密语对象：")
+                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                            TextField("输入对方姓名或 ID（点上方玩家名可快速填入）", text: $tellTarget)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(WuxiaTheme.subheadlineFont)
+                                .padding(.horizontal, 10)
+                                .frame(minHeight: 36)
+                                .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
                         }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Text(sendOptions.first(where: { $0.cmd == sendChannel })?.name ?? "闲聊")
-                                .font(WuxiaTheme.captionFont.weight(.bold))
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.caption2)
-                        }
-                        .foregroundStyle(WuxiaTheme.bronzeGold)
-                        .padding(.horizontal, 10)
-                        .frame(minHeight: 44)
-                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
                     }
 
-                    TextField("仗剑发言…", text: $messageDraft)
-                        .submitLabel(.send)
-                        .onSubmit { sendChat() }
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                    HStack(spacing: 8) {
+                        Menu {
+                            ForEach(0..<sendOptions.count, id: \.self) { idx in
+                                let opt = sendOptions[idx]
+                                Button(opt.name) { sendChannel = opt.cmd }
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(sendOptions.first(where: { $0.cmd == sendChannel })?.name ?? "闲聊")
+                                    .font(WuxiaTheme.captionFont.weight(.bold))
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2)
+                            }
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .padding(.horizontal, 10)
+                            .frame(minHeight: 44)
+                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                        }
 
-                    WuxiaActionChip("传音", style: .primary) {
-                        sendChat()
+                        Menu {
+                            ForEach(0..<quickEmotes.count, id: \.self) { idx in
+                                let em = quickEmotes[idx]
+                                Button(em.label) {
+                                    let ch = sendChannel == "tell" ? "chat" : sendChannel
+                                    store.sendCommand("\(ch) *\(em.verb)")
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "face.smiling")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                .frame(width: 40, height: 44)
+                                .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        TextField(sendChannel == "tell" ? "输入千里传音密语…" : "仗剑发言…", text: $messageDraft)
+                            .submitLabel(.send)
+                            .onSubmit { sendChat() }
+                            .padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+
+                        WuxiaActionChip("传音", style: .primary) {
+                            sendChat()
+                        }
                     }
                 }
                 .padding(12)
@@ -201,7 +267,13 @@ struct ChannelChatSheet: View {
     private func sendChat() {
         let content = messageDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !content.isEmpty else { return }
-        store.sendCommand("\(sendChannel) \(content)")
+        if sendChannel == "tell" {
+            let target = tellTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !target.isEmpty else { return }
+            store.sendCommand("tell \(target) \(content)")
+        } else {
+            store.sendCommand("\(sendChannel) \(content)")
+        }
         messageDraft = ""
     }
 }

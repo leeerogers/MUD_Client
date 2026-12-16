@@ -140,6 +140,15 @@ public struct MudWarnToast: Identifiable, Equatable, Sendable {
     public let createdAt = Date()
 }
 
+/// 服务端 `wait_input` 交互输入弹窗模型（洗髓丹 / 先天属性分配 / 改名符 / 追杀令 / 铁匠锻造 / 神兵题名）
+public struct MudPendingInputPrompt: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let title: String
+    public let promptText: String
+    public let placeholder: String
+    public let cancelCommand: String
+}
+
 // MARK: - 日志流与聊天频道
 
 public struct MudLogLine: Identifiable, Equatable, Sendable {
@@ -168,7 +177,13 @@ public struct MudChatMessage: Identifiable, Equatable, Sendable {
     public var channelLabel: String {
         switch channel {
         case "chat": return "闲聊"
-        case "tm": return "队伍"
+        case "say": return "当前"
+        case "tell": return "密语"
+        case "tm":
+            if senderName.contains("(密语)") || rawContent.hasPrefix("你传音给") {
+                return "密语"
+            }
+            return "队伍"
         case "fam": return "门派"
         case "pty": return "帮派"
         case "rumor": return "谣言"

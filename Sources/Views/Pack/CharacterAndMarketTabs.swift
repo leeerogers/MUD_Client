@@ -200,6 +200,11 @@ struct CharacterPackTabView: View {
                                     .foregroundStyle(WuxiaTheme.bronzeGold)
                             }
                             Spacer()
+                            if !showFollowerScore {
+                                WuxiaActionChip("分配先天", style: .gold) {
+                                    store.sendCommand("fenpei")
+                                }
+                            }
                             WuxiaActionChip("刷新", style: .secondary) {
                                 store.sendCommand("score")
                                 store.sendCommand("score2")
@@ -317,7 +322,7 @@ struct EquippedSlotDetailSheet: View {
                         }
                     }
 
-                    HStack(spacing: 10) {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         WuxiaActionChip("卸回背包", style: .primary) {
                             store.sendCommand("uneq \(equipped.id)")
                             dismiss()
@@ -325,6 +330,18 @@ struct EquippedSlotDetailSheet: View {
                         WuxiaActionChip(equipped.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
                             store.sendCommand("lockobj \(equipped.id)")
                             dismiss()
+                        }
+                        if equipped.canUse {
+                            WuxiaActionChip("施展主动效果", style: .gold) {
+                                store.sendCommand("use \(equipped.id)")
+                                dismiss()
+                            }
+                        }
+                        if equipped.slotIndex == MudEquipSlot.weapon.rawValue || equipped.canUse {
+                            WuxiaActionChip("设为快捷动作", style: .gold) {
+                                store.sendCommand("shortcut \(equipped.id)")
+                                dismiss()
+                            }
                         }
                     }
                 }

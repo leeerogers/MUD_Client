@@ -16,6 +16,31 @@ struct JhFastTravelTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    let shortcuts: [(title: String, icon: String, cmd: String)] = [
+                        ("回住宅", "house.fill", "goto home"),
+                        ("寻师父", "person.crop.circle.badge.checkmark", "goto fam1"),
+                        ("门派后勤", "building.columns.fill", "goto fam2"),
+                        ("首席请安", "hand.raised.fill", "goto ddz"),
+                        ("武道塔", "flame.fill", "goto wd1"),
+                        ("去矿山", "hammer.fill", "goto kuang")
+                    ]
+                    ForEach(0..<shortcuts.count, id: \.self) { idx in
+                        let item = shortcuts[idx]
+                        WuxiaActionChip(item.title, systemImage: item.icon, style: .gold) {
+                            store.sendCommand(item.cmd)
+                            store.selectedTab = .jianghu
+                        }
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 7)
+                .padding(.bottom, 3)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(WuxiaTheme.cardBackground)
+
             Picker("秘境分类", selection: $jhCategory) {
                     Text("七大门派").tag("fam")
                     Text("秘境副本").tag("fb")
@@ -49,16 +74,27 @@ struct JhFastTravelTabView: View {
                                         Text(MudRichText.parse(detail.rawReward).attributed)
                                             .font(WuxiaTheme.captionFont)
                                     }
-                                    ForEach(detail.statusLines, id: \.self) { line in
-                                        Text(line)
-                                            .font(.caption2)
-                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    ForEach(Array(detail.statusLines.enumerated()), id: \.offset) { sIdx, line in
+                                        HStack {
+                                            Text(line)
+                                                .font(.caption2)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            Spacer()
+                                            if jhCategory == "fb" {
+                                                Button("首通名录") {
+                                                    store.sendCommand("cr2 \(detail.index) \(sIdx)")
+                                                    store.selectedTab = .jianghu
+                                                }
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                            }
+                                        }
                                     }
 
                                     ScrollView(.horizontal, showsIndicators: false) {
                                         HStack(spacing: 8) {
                                             if jhCategory == "fb" && !detail.diffs.isEmpty {
-                                                let diffLabels = ["普通历练", "困难挑战", "地狱试炼"]
+                                                let diffLabels = ["普通历练", "困难挑战", "组队模式"]
                                                 ForEach(0..<min(3, detail.diffs.count), id: \.self) { dIdx in
                                                     if detail.diffs[dIdx] != 0 {
                                                         WuxiaActionChip(diffLabels[dIdx], style: dIdx == 2 ? .danger : .primary) {
@@ -89,7 +125,12 @@ struct JhFastTravelTabView: View {
 
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(Array(currentItems.enumerated()), id: \.offset) { idx, name in
-                                WuxiaActionChip(name, style: .secondary) {
+                                let isLockedFb = jhCategory == "fb" && store.jhUnlockChapter > 0 && idx > store.jhUnlockChapter
+                                WuxiaActionChip(
+                                    name,
+                                    systemImage: isLockedFb ? "lock.fill" : nil,
+                                    style: .secondary
+                                ) {
                                     store.jhSelectedDetail = MudJhDetail(
                                         category: jhCategory, index: idx, title: name, rawDesc: "正在读取情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
                                     )
@@ -338,42 +379,99 @@ struct SocialTabView: View {
     }
 
     private var followersAndFamilyView: some View {
-        WuxiaCard(padding: 12) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("家眷与随从差遣")
-                        .font(WuxiaTheme.sectionSerifFont)
-                    Spacer()
-                    if let partner = store.relationPartnerLabel {
-                        Text(partner)
-                            .font(WuxiaTheme.captionFont)
-                            .foregroundStyle(WuxiaTheme.cinnabarRed)
-                    }
-                }
-
-                if store.relationFollowers.isEmpty {
-                    Text("麾下暂无随从记录")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                } else {
-                    ForEach(store.relationFollowers) { fl in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text(fl.name)
-                                    .font(WuxiaTheme.subheadlineFont)
-                                Spacer()
-                                Text("状态：\(fl.workTitle)")
-                                    .font(WuxiaTheme.captionFont)
-                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+        VStack(alignment: .leading, spacing: 10) {
+            if let partner = store.relationPartnerLabel {
+                WuxiaCard(padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Label("侠侣情缘", systemImage: "heart.fill")
+                                .font(WuxiaTheme.sectionSerifFont)
+                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                            Spacer()
+                            Text(partner)
+                                .font(WuxiaTheme.subheadlineFont)
+                                .foregroundStyle(WuxiaTheme.primaryInk)
+                        }
+                        HStack(spacing: 8) {
+                            WuxiaActionChip("赠 1 朵玫瑰", style: .primary) {
+                                store.sendCommand("greet 1")
                             }
-                            HStack(spacing: 6) {
-                                WuxiaActionChip("采药", style: .secondary) { store.sendCommand("rel \(fl.id) caiyao") }
-                                WuxiaActionChip("钓鱼", style: .secondary) { store.sendCommand("rel \(fl.id) diaoyu") }
-                                WuxiaActionChip("挖矿", style: .secondary) { store.sendCommand("rel \(fl.id) wk") }
-                                WuxiaActionChip("召回", style: .danger) { store.sendCommand("rel \(fl.id) stop") }
+                            WuxiaActionChip("赠 9 朵玫瑰", style: .gold) {
+                                store.sendCommand("greet 9")
+                            }
+                            Spacer()
+                            WuxiaActionChip("婚约说明", style: .secondary) {
+                                store.sendCommand("rel marry")
                             }
                         }
-                        Divider()
+                    }
+                }
+            }
+
+            if store.relationMasterName != nil || store.relationDiscipleName != nil {
+                WuxiaCard(padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("江湖师徒")
+                                .font(WuxiaTheme.sectionSerifFont)
+                            Spacer()
+                            if store.relationWeeklyMasterTeamCount > 0 {
+                                Text("本周师徒同行：\(store.relationWeeklyMasterTeamCount) 次")
+                                    .font(.caption2)
+                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                            }
+                        }
+                        if let sf = store.relationMasterName {
+                            Text("玩家师父：\(sf)")
+                                .font(WuxiaTheme.subheadlineFont)
+                        }
+                        if let td = store.relationDiscipleName {
+                            Text("门下高徒：\(td)")
+                                .font(WuxiaTheme.subheadlineFont)
+                        }
+                        HStack(spacing: 8) {
+                            if store.relationMasterName != nil {
+                                WuxiaActionChip("向师父请安", style: .primary) {
+                                    store.sendCommand("greet master")
+                                }
+                            }
+                            WuxiaActionChip("出师 / 解除说明", style: .secondary) {
+                                store.sendCommand("rel st")
+                            }
+                        }
+                    }
+                }
+            }
+
+            WuxiaCard(padding: 12) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("家眷与随从差遣")
+                        .font(WuxiaTheme.sectionSerifFont)
+
+                    if store.relationFollowers.isEmpty {
+                        Text("麾下暂无随从记录")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                    } else {
+                        ForEach(store.relationFollowers) { fl in
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(fl.name)
+                                        .font(WuxiaTheme.subheadlineFont)
+                                    Spacer()
+                                    Text("状态：\(fl.workTitle)")
+                                        .font(WuxiaTheme.captionFont)
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                }
+                                HStack(spacing: 6) {
+                                    WuxiaActionChip("采药", style: .secondary) { store.sendCommand("rel \(fl.id) caiyao") }
+                                    WuxiaActionChip("钓鱼", style: .secondary) { store.sendCommand("rel \(fl.id) diaoyu") }
+                                    WuxiaActionChip("挖矿", style: .secondary) { store.sendCommand("rel \(fl.id) wk") }
+                                    WuxiaActionChip("召回", style: .danger) { store.sendCommand("rel \(fl.id) stop") }
+                                }
+                            }
+                            Divider()
+                        }
                     }
                 }
             }
@@ -484,71 +582,183 @@ struct SocialTabView: View {
 
 struct LeaderboardTabView: View {
     @Bindable var store: MudGameStore
-    @State private var rankCategoryCmd: String = "stats score"
+    @State private var rankType: String = "score"
+    @State private var subFilter: String = ""
+
+    private static let sectFilters: [(key: String, label: String)] = [
+        ("", "总榜"),
+        ("wudang", "武当"),
+        ("shaolin", "少林"),
+        ("huashan", "华山"),
+        ("emei", "峨眉"),
+        ("xiaoyao", "逍遥"),
+        ("gaibang", "丐帮"),
+        ("shashou", "杀手"),
+        ("none", "散修")
+    ]
+
+    private static let weaponSlotFilters: [(key: String, label: String)] = [
+        ("", "武器"),
+        ("cloth", "衣甲"),
+        ("shoes", "靴履"),
+        ("head", "头冠"),
+        ("cape", "披风"),
+        ("ring", "戒指"),
+        ("necklace", "项链"),
+        ("jewels", "饰品"),
+        ("wrist", "护腕"),
+        ("waist", "腰带"),
+        ("throwing", "暗器")
+    ]
+
+    private var activeSubFilters: [(key: String, label: String)] {
+        rankType == "weapon" ? Self.weaponSlotFilters : Self.sectFilters
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        let cats: [(String, String)] = [
-                            ("stats score", "战力"),
-                            ("stats top", "首席"),
-                            ("stats weapon", "神兵"),
-                            ("stats exp", "经验"),
-                            ("stats mp", "内力"),
-                            ("stats money", "富豪")
-                        ]
-                        ForEach(0..<cats.count, id: \.self) { idx in
-                            let cmd = cats[idx].0
-                            let title = cats[idx].1
-                            WuxiaActionChip(title, style: rankCategoryCmd == cmd ? .primary : .secondary) {
-                                rankCategoryCmd = cmd
-                                store.sendCommand(cmd)
+                HStack(spacing: 6) {
+                    let cats: [(String, String)] = [
+                        ("score", "战力"),
+                        ("top", "高手"),
+                        ("weapon", "兵器谱"),
+                        ("exp", "经验"),
+                        ("mp", "内力"),
+                        ("money", "富豪")
+                    ]
+                    ForEach(0..<cats.count, id: \.self) { idx in
+                        let tKey = cats[idx].0
+                        let title = cats[idx].1
+                        WuxiaActionChip(title, style: rankType == tKey ? .primary : .secondary) {
+                            let wasWeapon = rankType == "weapon"
+                            let nowWeapon = tKey == "weapon"
+                            rankType = tKey
+                            if wasWeapon != nowWeapon {
+                                subFilter = ""
                             }
+                            reloadLeaderboard()
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 6)
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .background(WuxiaTheme.cardBackground)
+                .padding(.horizontal, 14)
+                .padding(.top, 6)
+                .padding(.bottom, 3)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(WuxiaTheme.cardBackground)
 
-                Divider()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 5) {
+                    ForEach(0..<activeSubFilters.count, id: \.self) { idx in
+                        let f = activeSubFilters[idx]
+                        Button {
+                            subFilter = f.key
+                            reloadLeaderboard()
+                        } label: {
+                            Text(f.label)
+                                .font(.caption2.weight(subFilter == f.key ? .bold : .medium))
+                                .foregroundStyle(subFilter == f.key ? Color.white : WuxiaTheme.secondaryInk)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(
+                                    Capsule().fill(subFilter == f.key ? WuxiaTheme.bronzeGold : WuxiaTheme.elevatedSlotBackground)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 6)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(WuxiaTheme.cardBackground)
 
+            Divider()
+
+            HStack {
                 if !store.leaderboardSubInfo.isEmpty {
                     Text(store.leaderboardSubInfo)
                         .font(WuxiaTheme.captionFont.weight(.semibold))
                         .foregroundStyle(WuxiaTheme.bronzeGold)
-                        .padding(.vertical, 5)
+                } else {
+                    Text("点击右侧按钮可端详榜上侠客或神兵")
+                        .font(.caption2)
+                        .foregroundStyle(WuxiaTheme.mutedInk)
                 }
+                Spacer()
+                Button("奖励规则") {
+                    store.sendCommand("reward \(rankType) 1")
+                    store.selectedTab = .jianghu
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(WuxiaTheme.cinnabarRed)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
 
-                ScrollView {
-                    LazyVStack(spacing: 7) {
+            ScrollView {
+                LazyVStack(spacing: 7) {
+                    if store.leaderboardRows.isEmpty {
+                        Text("当前分榜暂无上榜记录")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .padding(.top, 36)
+                    } else {
                         ForEach(store.leaderboardRows) { row in
                             WuxiaCard(padding: 10) {
-                                HStack(spacing: 10) {
+                                HStack(spacing: 8) {
                                     Text("#\(row.rank)")
                                         .font(WuxiaTheme.monoNumberFont)
                                         .foregroundStyle(row.rank <= 3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                                        .frame(width: 34, alignment: .leading)
+                                        .frame(width: 30, alignment: .leading)
 
-                                    Text(MudRichText.parse(row.rawName).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MudRichText.parse(row.rawName).attributed)
+                                            .font(WuxiaTheme.subheadlineFont)
+                                            .lineLimit(1)
+                                        Text(MudRichText.stripAllTags(row.rawValue))
+                                            .font(WuxiaTheme.monoNumberFont)
+                                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    }
 
-                                    Spacer()
+                                    Spacer(minLength: 4)
 
-                                    Text(MudRichText.stripAllTags(row.rawValue))
-                                        .font(WuxiaTheme.monoNumberFont)
-                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    WuxiaActionChip("察看", style: .secondary) {
+                                        let cmd = subFilter.isEmpty
+                                            ? "stats \(rankType) \(row.rank)"
+                                            : "stats \(rankType) \(subFilter) \(row.rank)"
+                                        store.sendCommand(cmd)
+                                        store.selectedTab = .jianghu
+                                    }
+
+                                    if rankType == "top" {
+                                        let canChallenge = store.leaderboardMyTopRank == 0 || row.rank < store.leaderboardMyTopRank
+                                        if canChallenge {
+                                            WuxiaActionChip("擂台挑战", style: .primary) {
+                                                let cmd = subFilter.isEmpty
+                                                    ? "biwu \(row.rank)"
+                                                    : "biwu \(subFilter) \(row.rank)"
+                                                store.sendCommand(cmd)
+                                                store.selectedTab = .jianghu
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
                 }
+                .padding(.horizontal, 14)
+                .padding(.bottom, 12)
+            }
         }
         .background(WuxiaTheme.canvasBackground)
+    }
+
+    private func reloadLeaderboard() {
+        let cmd = subFilter.isEmpty ? "stats \(rankType)" : "stats \(rankType) \(subFilter)"
+        store.sendCommand(cmd)
     }
 }
 
@@ -611,7 +821,11 @@ struct AutomationTabView: View {
                 serverSettingToggle(key: "auto_get", title: "战后自动拾取战利品")
                 serverSettingToggle(key: "auto_pfm", title: "战斗自动施展绝招")
                 serverSettingToggle(key: "auto_work", title: "精力恢复自动续接采集/修炼")
-                serverSettingToggle(key: "ban_pk", title: "江湖免战牌（拒绝切磋/PK）")
+                serverSettingToggle(key: "ban_pk", title: "江湖免战牌（PK 保护）")
+                serverSettingToggle(key: "off_fight", title: "拒绝他人比试切磋")
+                serverSettingToggle(key: "no_team", title: "拒绝他人组队邀请")
+                serverSettingToggle(key: "no_combatmsg", title: "屏蔽他人战斗刷屏信息")
+                serverSettingToggle(key: "no_message", title: "精简他人与NPC房间杂讯")
 
                 Divider()
 
