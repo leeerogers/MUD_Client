@@ -411,31 +411,61 @@ struct MarketTabView: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if currentList.isEmpty {
-                        Text("正在加载商城奇珍…")
-                            .font(WuxiaTheme.subheadlineFont)
-                            .foregroundStyle(WuxiaTheme.mutedInk)
-                            .padding(.top, 44)
+                        if mallSubTab == 2 {
+                            VStack(spacing: 8) {
+                                Image(systemName: "sparkles.rectangle.stack")
+                                    .font(.title2)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                Text("暂未开启")
+                                    .font(WuxiaTheme.sectionSerifFont)
+                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                                Text("奇珍兑换与限时活动坊市将于后续开放")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 52)
+                        } else {
+                            Text(store.hasLoadedMallShop ? "当前分类暂无上架商品" : "正在加载商城商品…")
+                                .font(WuxiaTheme.subheadlineFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .padding(.top, 44)
+                        }
                     } else {
                         ForEach(currentList) { entry in
+                            let bought = entry.boughtCount ?? 0
+                            let isSoldOut = (entry.limitCount ?? 0) > 0 && bought >= (entry.limitCount ?? 0)
                             WuxiaCard(padding: 10) {
                                 HStack {
                                     GradeTagBadge(grade: entry.grade)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(MudRichText.parse(entry.rawName).attributed)
-                                            .font(WuxiaTheme.subheadlineFont)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(spacing: 6) {
+                                            Text(MudRichText.parse(entry.rawName).attributed)
+                                                .font(WuxiaTheme.subheadlineFont)
+                                            if let lim = entry.limitCount, lim > 0 {
+                                                Text("(\(bought)/\(lim))")
+                                                    .font(.caption2.monospacedDigit())
+                                                    .foregroundStyle(isSoldOut ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                                            }
+                                        }
                                         if !entry.rawDesc.isEmpty {
                                             Text(MudRichText.stripAllTags(entry.rawDesc))
                                                 .font(.caption2)
                                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                                                 .lineLimit(2)
                                         }
-                                        Text(mallSubTab == 0 ? MudCurrencyFormatter.formatCopper(entry.price) : "\(entry.price) 元宝")
-                                            .font(.caption2.weight(.bold))
-                                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                                        mallPriceLabel(for: entry, tab: mallSubTab)
                                     }
                                     Spacer()
-                                    WuxiaActionChip("兑换", style: .primary) {
-                                        store.sendCommand("shop \(entry.id) 1")
+                                    if isSoldOut {
+                                        Text("已售罄")
+                                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                                            .foregroundStyle(WuxiaTheme.mutedInk)
+                                            .padding(.horizontal, 8)
+                                    } else {
+                                        WuxiaActionChip("兑换", style: .primary) {
+                                            store.sendCommand("shop \(entry.id) 1")
+                                        }
                                     }
                                 }
                             }
@@ -445,6 +475,45 @@ struct MarketTabView: View {
                 .padding(.horizontal, 14)
                 .padding(.bottom, 14)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func mallPriceLabel(for entry: MudMallEntry, tab: Int) -> some View {
+        let hasDiscount = entry.discountRatio < 0.999
+        if tab == 0 {
+            // 服务端金币坊 `value` 单位为「两黄金」(1 两黄金 = 10000 铜钱)
+            let origCopper = entry.price * 10000
+            let finalCopper = max(1, Int((Double(origCopper) * entry.discountRatio).rounded(.down)))
+            HStack(spacing: 6) {
+                Text(MudCurrencyFormatter.formatCopper(finalCopper))
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                if hasDiscount {
+                    Text(MudCurrencyFormatter.formatCopper(origCopper))
+                        .font(.caption2)
+                        .strikethrough()
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                }
+            }
+        } else if tab == 1 {
+            let finalYb = max(1, Int((Double(entry.price) * entry.discountRatio).rounded(.down)))
+            HStack(spacing: 6) {
+                Text("\(finalYb) 元宝")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                if hasDiscount {
+                    Text("\(entry.price) 元宝")
+                        .font(.caption2)
+                        .strikethrough()
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                }
+            }
+        } else {
+            let finalAct = max(1, Int((Double(entry.price) * entry.discountRatio).rounded(.down)))
+            Text("\(finalAct) \(store.mallActCurrencyName)")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(WuxiaTheme.jadeGreen)
         }
     }
 

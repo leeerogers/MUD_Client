@@ -372,9 +372,10 @@ public struct MudMallEntry: Identifiable, Equatable, Sendable {
     public let rawDesc: String
     public let price: Int
     public let grade: Int
-    public let discount: Int
+    /// 折扣倍率（`0.1 ~ 1.0`，`1.0` 为无折扣）
+    public let discountRatio: Double
     public let limitCount: Int?
-    public let boughtCount: Int?
+    public var boughtCount: Int?
 }
 
 // MARK: - 角色属性面板 (`dialog: "score"`)

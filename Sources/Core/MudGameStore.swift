@@ -195,7 +195,9 @@ public final class MudGameStore {
     public var mallCopper: Int = 0
     public var mallYuanbao: Int = 0
     public var mallActScore: Int = 0
+    public var mallActCurrencyName: String = "积分"
     public var mallTabs: [[MudMallEntry]] = [[], [], []]
+    public var hasLoadedMallShop: Bool = false
 
     // MARK: - 属性、武学、师父、书架
 
@@ -906,11 +908,23 @@ public final class MudGameStore {
             }
 
         case "warn":
-            activeWarnToast = MudWarnToast(
+            let cmds = parseCommandButtons(data["cmds"])
+            let toast = MudWarnToast(
                 rawContent: data["content"].stringValue,
-                commands: parseCommandButtons(data["cmds"])
+                commands: cmds
             )
+            activeWarnToast = toast
             WuxiaHaptics.notify(.warning)
+            if cmds.isEmpty, let autoMs = data["time"].int, autoMs > 0 {
+                let toastId = toast.id
+                let delayNs = UInt64(max(1000, min(autoMs, 15000))) * 1_000_000
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: delayNs)
+                    if self?.activeWarnToast?.id == toastId {
+                        self?.activeWarnToast = nil
+                    }
+                }
+            }
 
         case "msg":
             let chat = MudChatMessage(
@@ -1332,12 +1346,33 @@ public final class MudGameStore {
             if moneyArr.count > 1 { mallYuanbao = moneyArr[1].intValue }
             if moneyArr.count > 2 { mallActScore = moneyArr[2].intValue }
         }
+        if let mt = data["mtype"].string, !mt.isEmpty {
+            mallActCurrencyName = MudRichText.stripAllTags(mt)
+        }
+        if let remId = data["remove"].string, !remId.isEmpty {
+            for tIdx in mallTabs.indices {
+                mallTabs[tIdx].removeAll { $0.id == remId }
+            }
+            return
+        }
+        if let itemUpdate = data["item"].array, itemUpdate.count >= 2 {
+            let targetId = itemUpdate[0].stringValue
+            let newBought = itemUpdate[1].intValue
+            for tIdx in mallTabs.indices {
+                if let eIdx = mallTabs[tIdx].firstIndex(where: { $0.id == targetId }) {
+                    mallTabs[tIdx][eIdx].boughtCount = newBought
+                }
+            }
+            return
+        }
         if let lists = data["selllist"].array {
             var tabs: [[MudMallEntry]] = []
             for (tabIdx, tabVal) in lists.enumerated() {
                 let entries = (tabVal.array ?? []).compactMap { row -> MudMallEntry? in
                     guard let cols = row.array, cols.count >= 4 else { return nil }
                     let rawName = cols[1].stringValue
+                    let rawDisc = cols.count > 5 ? (cols[5].double ?? 1.0) : 1.0
+                    let safeDisc = (rawDisc > 0 && rawDisc <= 1.0) ? rawDisc : 1.0
                     return MudMallEntry(
                         id: cols[0].stringValue,
                         tabIndex: tabIdx,
@@ -1346,7 +1381,7 @@ public final class MudGameStore {
                         rawDesc: cols[2].stringValue,
                         price: cols[3].intValue,
                         grade: cols.count > 4 ? cols[4].intValue : 0,
-                        discount: cols.count > 5 ? cols[5].intValue : 10,
+                        discountRatio: safeDisc,
                         limitCount: cols.count > 6 ? cols[6].int : nil,
                         boughtCount: cols.count > 7 ? cols[7].int : nil
                     )
@@ -1355,6 +1390,7 @@ public final class MudGameStore {
             }
             while tabs.count < 3 { tabs.append([]) }
             mallTabs = tabs
+            hasLoadedMallShop = true
         }
     }
 
