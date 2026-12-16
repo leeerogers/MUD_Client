@@ -109,9 +109,10 @@ struct RootView: View {
     }
 }
 
-/// 底部双排十格紧凑导航壳层：
+/// 底部双排十格紧凑导航壳层 + 居中圆角悬浮小窗：
+/// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击其余 9 个分页在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
 /// 第一排：江湖 · 人物 · 武学 · 坊市 · 秘境
-/// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关（原「门庭」五大分类全部拆出独立直达）
+/// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
 
@@ -119,29 +120,30 @@ struct MainTabShellView: View {
         GeometryReader { geo in
             let bottomSafe = geo.safeAreaInsets.bottom
             VStack(spacing: 0) {
-                Group {
-                    switch store.selectedTab {
-                    case .jianghu:
+                GeometryReader { contentGeo in
+                    ZStack {
+                        // 1. 底层始终保持「江湖」主界面在线渲染，四周留出实时场景与战报视野
                         JianghuTabView(store: store)
-                    case .characterPack:
-                        CharacterPackTabView(store: store)
-                    case .martial:
-                        MartialTabView(store: store)
-                    case .market:
-                        MarketTabView(store: store)
-                    case .realms:
-                        JhFastTravelTabView(store: store)
-                    case .tasks:
-                        TasksTabView(store: store)
-                    case .mail:
-                        MailTabView(store: store)
-                    case .social:
-                        SocialTabView(store: store)
-                    case .rank:
-                        LeaderboardTabView(store: store)
-                    case .automation:
-                        AutomationTabView(store: store)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                        // 2. 点击非「江湖」分页时，居中弹出非全屏圆角悬浮小窗
+                        if store.selectedTab != .jianghu {
+                            Color.black.opacity(0.36)
+                                .contentShape(Rectangle())
+                                .onTapGesture {
+                                    closeFloatingPanel()
+                                }
+                                .transition(.opacity)
+
+                            floatingModalCard(
+                                for: store.selectedTab,
+                                availableSize: contentGeo.size
+                            )
+                            .transition(.scale(scale: 0.95).combined(with: .opacity))
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(.easeOut(duration: 0.18), value: store.selectedTab)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -150,7 +152,7 @@ struct MainTabShellView: View {
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard, edges: .bottom)
         }
-        // NPC 商铺与师父授业在当前所处页面直接弹出抽屉
+        // NPC 商铺与师父授业在当前所处页面直接弹出半高抽屉
         .sheet(isPresented: $store.isShowingVendorSheet) {
             VendorShopSheet(store: store)
                 .presentationDetents([.medium, .large])
@@ -161,6 +163,126 @@ struct MainTabShellView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+    }
+
+    private func closeFloatingPanel() {
+        WuxiaHaptics.lightTap()
+        store.selectedTab = .jianghu
+    }
+
+    private func floatingWindowTitle(for tab: MudMainTab) -> String {
+        switch tab {
+        case .jianghu:
+            return "江湖"
+        case .characterPack:
+            return store.playerName.isEmpty ? "人物与行囊" : "人物 · \(store.playerName)"
+        case .martial:
+            return "武道绝学"
+        case .market:
+            return "江湖坊市"
+        case .realms:
+            return "快行与秘境"
+        case .tasks:
+            return "江湖历练"
+        case .mail:
+            return "飞鸽信箱"
+        case .social:
+            return "江湖人脉"
+        case .rank:
+            return "江湖风云榜"
+        case .automation:
+            return "机关挂机"
+        }
+    }
+
+    private func floatingModalCard(for tab: MudMainTab, availableSize: CGSize) -> some View {
+        let cardWidth = max(280, availableSize.width - 28)
+        let cardHeight = min(
+            max(340, availableSize.height * 0.68),
+            max(340, availableSize.height - 56)
+        )
+
+        return VStack(spacing: 0) {
+            // 统一紧凑悬浮窗顶栏（图标 + 标题 + 刷新 + × 关闭）
+            HStack(spacing: 8) {
+                Image(systemName: tab.sfSymbol)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+
+                Text(floatingWindowTitle(for: tab))
+                    .font(WuxiaTheme.sectionSerifFont)
+                    .foregroundStyle(WuxiaTheme.primaryInk)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if tab != .automation {
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        triggerTabRefresh(for: tab)
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                            .frame(width: 34, height: 34)
+                            .background(WuxiaTheme.elevatedSlotBackground, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("刷新当前窗口")
+                }
+
+                Button {
+                    closeFloatingPanel()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .frame(width: 34, height: 34)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭悬浮窗")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(WuxiaTheme.cardBackground)
+
+            Divider()
+
+            Group {
+                switch tab {
+                case .jianghu:
+                    EmptyView()
+                case .characterPack:
+                    CharacterPackTabView(store: store)
+                case .martial:
+                    MartialTabView(store: store)
+                case .market:
+                    MarketTabView(store: store)
+                case .realms:
+                    JhFastTravelTabView(store: store)
+                case .tasks:
+                    TasksTabView(store: store)
+                case .mail:
+                    MailTabView(store: store)
+                case .social:
+                    SocialTabView(store: store)
+                case .rank:
+                    LeaderboardTabView(store: store)
+                case .automation:
+                    AutomationTabView(store: store)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: cardWidth, height: cardHeight)
+        .background(WuxiaTheme.canvasBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 1)
+        )
+        .shadow(color: .black.opacity(0.38), radius: 22, y: 8)
     }
 
     private func twoRowCompactDockBar(bottomSafeInset: CGFloat) -> some View {
@@ -186,10 +308,14 @@ struct MainTabShellView: View {
                 let showDot = shouldShowBadge(for: tab)
 
                 Button {
-                    guard store.selectedTab != tab else { return }
                     WuxiaHaptics.lightTap()
-                    store.selectedTab = tab
-                    triggerTabRefresh(for: tab)
+                    if tab == .jianghu || store.selectedTab == tab {
+                        // 点击「江湖」或再次点击当前已打开的分页按钮 -> 关闭悬浮窗回到江湖主界面
+                        store.selectedTab = .jianghu
+                    } else {
+                        store.selectedTab = tab
+                        triggerTabRefresh(for: tab)
+                    }
                 } label: {
                     ZStack(alignment: .topTrailing) {
                         HStack(spacing: 3) {

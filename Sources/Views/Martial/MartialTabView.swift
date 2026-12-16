@@ -35,10 +35,9 @@ struct MartialTabView: View {
     ]
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // 武学页顶栏常驻显示可用潜能与等级上限
-                HStack {
+        VStack(spacing: 0) {
+            // 武学页顶栏常驻显示可用潜能与等级上限
+            HStack {
                     HStack(spacing: 4) {
                         Text("可用潜能：")
                             .font(WuxiaTheme.captionFont)
@@ -89,8 +88,6 @@ struct MartialTabView: View {
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("武道绝学")
-            .navigationBarTitleDisplayMode(.inline)
             .alert("确认遗忘该门武学？", isPresented: Binding(
                 get: { skillPendingAbandon != nil },
                 set: { if !$0 { skillPendingAbandon = nil } }
@@ -105,7 +102,6 @@ struct MartialTabView: View {
             } message: {
                 Text("遗忘「\(skillPendingAbandon?.plainName ?? "")」将清空该武功全部等级与熟练度，请谨慎抉择！")
             }
-        }
     }
 
     // MARK: - 1. 十路激发槽位与 3 套武学预设

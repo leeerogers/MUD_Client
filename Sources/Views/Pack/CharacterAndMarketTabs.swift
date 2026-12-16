@@ -26,10 +26,9 @@ struct CharacterPackTabView: View {
     @State private var inspectedEqSlot: MudEquippedSlotItem?
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                // 顶部常驻：境界 · 潜能 · 经验 · 银两 一览条
-                HStack(spacing: 10) {
+        VStack(spacing: 0) {
+            // 顶部常驻：境界 · 潜能 · 负重 · 银两 一览条
+            HStack(spacing: 10) {
                     Text(WuxiaTheme.realmName(for: store.realmLevel))
                         .font(WuxiaTheme.captionFont.weight(.bold))
                         .foregroundStyle(WuxiaTheme.cinnabarRed)
@@ -99,14 +98,11 @@ struct CharacterPackTabView: View {
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle(store.playerName.isEmpty ? "侠客行囊" : store.playerName)
-            .navigationBarTitleDisplayMode(.inline)
             .sheet(item: $inspectedEqSlot) { eq in
                 EquippedSlotDetailSheet(store: store, equipped: eq)
                     .presentationDetents([.medium, .large])
                     .presentationDragIndicator(.visible)
             }
-        }
     }
 
     private var equippedPaperdollView: some View {
@@ -355,45 +351,32 @@ struct MarketTabView: View {
     @State private var mallSubTab: Int = 0
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("坊市切换", selection: $marketMode) {
-                    Text("奇珍商城").tag(0)
-                    Text("全服拍卖行").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(WuxiaTheme.cardBackground)
-                .onChange(of: marketMode) { _, mode in
-                    if mode == 0 {
-                        store.sendCommand("shop", fromAutomation: true)
-                    } else {
-                        store.sendCommand("pm list", fromAutomation: true)
-                    }
-                }
-
-                Divider()
-
-                if marketMode == 0 {
-                    mallContentView
+        VStack(spacing: 0) {
+            Picker("坊市切换", selection: $marketMode) {
+                Text("奇珍商城").tag(0)
+                Text("全服拍卖行").tag(1)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(WuxiaTheme.cardBackground)
+            .onChange(of: marketMode) { _, mode in
+                if mode == 0 {
+                    store.sendCommand("shop", fromAutomation: true)
                 } else {
-                    auctionContentView
+                    store.sendCommand("pm list", fromAutomation: true)
                 }
             }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖坊市")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.sendCommand(marketMode == 0 ? "shop" : "pm list")
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
+
+            Divider()
+
+            if marketMode == 0 {
+                mallContentView
+            } else {
+                auctionContentView
             }
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 
     private var mallContentView: some View {

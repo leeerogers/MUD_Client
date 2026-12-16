@@ -15,9 +15,8 @@ struct JhFastTravelTabView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("秘境分类", selection: $jhCategory) {
+        VStack(spacing: 0) {
+            Picker("秘境分类", selection: $jhCategory) {
                     Text("七大门派").tag("fam")
                     Text("秘境副本").tag("fb")
                     Text("九州地界").tag("ar")
@@ -101,20 +100,8 @@ struct JhFastTravelTabView: View {
                     }
                     .padding(14)
                 }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖快行与秘境")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.sendCommand("jh")
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-            }
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 }
 
@@ -125,9 +112,8 @@ struct TasksTabView: View {
     @State private var mode: Int = 0 // 0 日常主线任务, 1 盛事福利活动
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("历练分类", selection: $mode) {
+        VStack(spacing: 0) {
+            Picker("历练分类", selection: $mode) {
                     Text("日常与主线 (\(store.tasks.count))").tag(0)
                     Text("盛事福利 (\(store.events.count))").tag(1)
                 }
@@ -201,21 +187,8 @@ struct TasksTabView: View {
                     }
                     .padding(14)
                 }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖历练")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.sendCommand("tasks")
-                        store.sendCommand("events")
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-            }
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 }
 
@@ -225,8 +198,7 @@ struct MailTabView: View {
     @Bindable var store: MudGameStore
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
+        ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let senderId = store.selectedMailSenderId {
                         WuxiaCard(padding: 12) {
@@ -315,20 +287,8 @@ struct MailTabView: View {
                     }
                 }
                 .padding(14)
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("飞鸽信箱")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        store.sendCommand("message")
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                }
-            }
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 }
 
@@ -340,9 +300,8 @@ struct SocialTabView: View {
     @State private var newPartyNameDraft: String = ""
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("社交分页", selection: $subTab) {
+        VStack(spacing: 0) {
+            Picker("社交分页", selection: $subTab) {
                     Text("随从家眷").tag(0)
                     Text("同行队伍").tag(1)
                     Text("江湖帮派").tag(2)
@@ -374,11 +333,8 @@ struct SocialTabView: View {
                     }
                     .padding(14)
                 }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖人脉")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 
     private var followersAndFamilyView: some View {
@@ -531,9 +487,8 @@ struct LeaderboardTabView: View {
     @State private var rankCategoryCmd: String = "stats score"
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         let cats: [(String, String)] = [
                             ("stats score", "战力"),
@@ -592,11 +547,8 @@ struct LeaderboardTabView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                 }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("江湖风云榜")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 }
 
@@ -612,9 +564,8 @@ struct AutomationTabView: View {
     @State private var newTriggerIsRegex: Bool = false
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                Picker("机关分页", selection: $subTab) {
+        VStack(spacing: 0) {
+            Picker("机关分页", selection: $subTab) {
                     Text("挂机与账号").tag(0)
                     Text("触发器与宏").tag(1)
                     Text("JS脚本").tag(2)
@@ -639,11 +590,8 @@ struct AutomationTabView: View {
                     }
                     .padding(14)
                 }
-            }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("机关挂机")
-            .navigationBarTitleDisplayMode(.inline)
         }
+        .background(WuxiaTheme.canvasBackground)
     }
 
     private var settingsAndAccountCard: some View {

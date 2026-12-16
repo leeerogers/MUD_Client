@@ -44,7 +44,7 @@ struct PackTabView: View {
         }
         .sheet(item: $customForgeTarget) { item in
             CustomForgeSheet(store: store, item: item)
-                .presentationDetents([.large])
+                .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
     }
