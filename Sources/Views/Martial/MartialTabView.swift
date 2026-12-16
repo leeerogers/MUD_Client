@@ -178,68 +178,87 @@ struct MartialTabView: View {
         }
     }
 
-    // MARK: - 2. 全部已学武学与闭关练习
+    // MARK: - 2. 全部已学武学与闭关练习（点击独立「信息」按钮在该武功正下方展开详情）
 
     private var allLearnedSkillsView: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 9) {
-                if let info = store.inspectedSkillDesc {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("武学要诀")
-                                    .font(WuxiaTheme.sectionSerifFont)
-                                Spacer()
-                                Button("收起") { store.inspectedSkillDesc = nil }
-                                    .font(WuxiaTheme.captionFont)
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    ForEach(store.learnedSkills) { sk in
+                        let isExpanded = store.inspectedSkillDesc?.id == sk.id
+                        WuxiaCard(padding: 11) {
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack {
+                                    GradeTagBadge(grade: sk.grade)
+                                    Text(MudRichText.parse(sk.rawName).attributed)
+                                        .font(WuxiaTheme.subheadlineFont)
+                                    Spacer()
+                                    Text("Lv.\(sk.level) (\(sk.expPercent)%)")
+                                        .font(WuxiaTheme.monoNumberFont)
+                                        .foregroundStyle(WuxiaTheme.primaryInk)
+                                }
+
+                                ProgressView(value: Double(min(100, max(0, sk.expPercent))), total: 100.0)
+                                    .tint(WuxiaTheme.gradeColor(sk.grade))
+
+                                HStack(spacing: 8) {
+                                    WuxiaActionChip(
+                                        isExpanded ? "收起" : "信息",
+                                        systemImage: isExpanded ? "chevron.up" : "info.circle",
+                                        style: .secondary
+                                    ) {
+                                        if isExpanded {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                store.inspectedSkillDesc = nil
+                                            }
+                                        } else {
+                                            store.sendCommand("checkskill \(sk.id)", fromAutomation: true)
+                                        }
+                                    }
+                                    if !sk.canEnables.isEmpty {
+                                        WuxiaActionChip("闭关练习", style: .primary) {
+                                            store.sendCommand("lianxi \(sk.id)")
+                                        }
+                                    }
+                                    Spacer()
+                                    Button {
+                                        skillPendingAbandon = sk
+                                    } label: {
+                                        Text("遗忘")
+                                            .font(WuxiaTheme.captionFont)
+                                            .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                            .frame(minWidth: 44, minHeight: 38)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                if let info = store.inspectedSkillDesc, info.id == sk.id {
+                                    Divider()
+                                    Text(MudRichText.parse(info.rawDesc).attributed)
+                                        .font(WuxiaTheme.logBodyFont)
+                                        .lineSpacing(2)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(10)
+                                        .background(
+                                            WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                                            in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        )
+                                }
                             }
-                            Text(MudRichText.parse(info.rawDesc).attributed)
-                                .font(WuxiaTheme.subheadlineFont)
                         }
+                        .id(sk.id)
                     }
                 }
-
-                ForEach(store.learnedSkills) { sk in
-                    WuxiaCard(padding: 11) {
-                        VStack(alignment: .leading, spacing: 7) {
-                            HStack {
-                                GradeTagBadge(grade: sk.grade)
-                                Text(MudRichText.parse(sk.rawName).attributed)
-                                    .font(WuxiaTheme.subheadlineFont)
-                                Spacer()
-                                Text("Lv.\(sk.level) (\(sk.expPercent)%)")
-                                    .font(WuxiaTheme.monoNumberFont)
-                                    .foregroundStyle(WuxiaTheme.primaryInk)
-                            }
-
-                            ProgressView(value: Double(min(100, max(0, sk.expPercent))), total: 100.0)
-                                .tint(WuxiaTheme.gradeColor(sk.grade))
-
-                            HStack(spacing: 8) {
-                                WuxiaActionChip("要诀", style: .secondary) {
-                                    store.sendCommand("checkskill \(sk.id)")
-                                }
-                                if !sk.canEnables.isEmpty {
-                                    WuxiaActionChip("闭关练习", style: .primary) {
-                                        store.sendCommand("lianxi \(sk.id)")
-                                    }
-                                }
-                                Spacer()
-                                Button {
-                                    skillPendingAbandon = sk
-                                } label: {
-                                    Text("遗忘")
-                                        .font(WuxiaTheme.captionFont)
-                                        .foregroundStyle(WuxiaTheme.cinnabarRed)
-                                        .frame(minWidth: 44, minHeight: 38)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
+                .padding(14)
+            }
+            .onChange(of: store.inspectedSkillDesc?.id) { _, newId in
+                guard let newId else { return }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(newId)
                     }
                 }
             }
-            .padding(14)
         }
     }
 
