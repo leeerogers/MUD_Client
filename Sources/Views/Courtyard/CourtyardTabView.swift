@@ -228,6 +228,65 @@ struct TasksTabView: View {
                                                     Spacer()
                                                 }
                                                 .padding(.top, 2)
+                                            } else if t.id == "sm2" && t.state == 1 {
+                                                let isIdleRound = t.rawDesc.contains("尚未领受") || t.rawDesc.contains("已逾时失效")
+                                                let isItemRound = t.rawDesc.contains("筹备物资")
+                                                let isReadyToSubmit = t.rawDesc.contains("已备齐")
+                                                let hasSmToken = store.packItems.contains(where: { $0.plainName.contains("师门令牌") })
+
+                                                ScrollView(.horizontal, showsIndicators: false) {
+                                                    HStack(spacing: 8) {
+                                                        if isIdleRound {
+                                                            WuxiaActionChip("飞鸽领令并前往", systemImage: "paperplane.fill", style: .gold) {
+                                                                store.sendCommand("task sm2 next_go")
+                                                                store.selectedTab = .jianghu
+                                                            }
+                                                            WuxiaActionChip("就地领令", systemImage: "scroll.fill", style: .secondary) {
+                                                                store.sendCommand("task sm2 next")
+                                                            }
+                                                        } else if isItemRound {
+                                                            if isReadyToSubmit {
+                                                                WuxiaActionChip("呈交并续接", systemImage: "paperplane.fill", style: .primary) {
+                                                                    store.sendCommand("task sm2 submit_next_go")
+                                                                    store.selectedTab = .jianghu
+                                                                }
+                                                                WuxiaActionChip("仅呈交", systemImage: "checkmark.circle", style: .gold) {
+                                                                    store.sendCommand("task sm2 submit")
+                                                                }
+                                                            } else {
+                                                                WuxiaActionChip("前往采购", systemImage: "cart.fill", style: .primary) {
+                                                                    store.sendCommand("goto sm2")
+                                                                    store.selectedTab = .jianghu
+                                                                }
+                                                                WuxiaActionChip("呈交物资", systemImage: "checkmark.circle", style: .gold) {
+                                                                    store.sendCommand("task sm2 submit")
+                                                                }
+                                                            }
+                                                            if hasSmToken {
+                                                                WuxiaActionChip("师门令秒完", systemImage: "bolt.fill", style: .gold) {
+                                                                    store.sendCommand("task sm2 token")
+                                                                }
+                                                            }
+                                                            WuxiaActionChip("放弃本环", style: .secondary) {
+                                                                store.sendCommand("task sm2 giveup")
+                                                            }
+                                                        } else {
+                                                            WuxiaActionChip("轻功前往", systemImage: "paperplane.fill", style: .primary) {
+                                                                store.sendCommand("goto sm2")
+                                                                store.selectedTab = .jianghu
+                                                            }
+                                                            if hasSmToken {
+                                                                WuxiaActionChip("师门令秒完", systemImage: "bolt.fill", style: .gold) {
+                                                                    store.sendCommand("task sm2 token")
+                                                                }
+                                                            }
+                                                            WuxiaActionChip("放弃本环", style: .secondary) {
+                                                                store.sendCommand("task sm2 giveup")
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                .padding(.top, 2)
                                             }
                                         }
                                     }

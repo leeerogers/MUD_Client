@@ -25,11 +25,12 @@ struct EntityInteractionSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if isMyQuestTarget {
+                        let isSectQuest = (liveEntity?.questTag == "师门")
                         HStack(spacing: 8) {
                             Image(systemName: "scope")
                                 .font(.subheadline.weight(.black))
                                 .foregroundStyle(.white)
-                            Text("海捕飞签目标 · 此人正是你奉命缉拿的要犯")
+                            Text(isSectQuest ? "师门除恶目标 · 此人正是本门指派你清剿的恶徒" : "海捕飞签目标 · 此人正是你奉命缉拿的要犯")
                                 .font(WuxiaTheme.captionFont.weight(.bold))
                                 .foregroundStyle(.white)
                             Spacer()
@@ -95,6 +96,7 @@ struct EntityInteractionSheet: View {
                     }
 
                     if isMyQuestTarget && !detail.id.isEmpty {
+                        let isSectQuest = (liveEntity?.questTag == "师门")
                         Button {
                             WuxiaHaptics.heavySkillCast()
                             store.sendCommand("kill \(detail.id)")
@@ -103,7 +105,7 @@ struct EntityInteractionSheet: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "bolt.shield.fill")
                                     .font(.subheadline.weight(.bold))
-                                Text("拔刃缉拿（立即击杀目标）")
+                                Text(isSectQuest ? "拔刃除恶（立即击杀恶徒）" : "拔刃缉拿（立即击杀目标）")
                                     .font(WuxiaTheme.subheadlineFont.weight(.bold))
                             }
                             .foregroundStyle(.white)

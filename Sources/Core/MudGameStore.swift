@@ -790,11 +790,12 @@ public final class MudGameStore {
             sessionStage = .inWorld
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
             MudBackgroundKeepAlive.shared.updatePersistentState(shouldKeepAlive: keepBackgroundOnline)
-            // 初始化/重连拉取动作栏、背包、属性、已学武功与飞鸽信箱摘要
+            // 初始化/重连拉取动作栏、背包、属性、已学武功、历练与飞鸽信箱摘要
             sendCommand("actions", fromAutomation: true)
             sendCommand("pack", fromAutomation: true)
             sendCommand("score", fromAutomation: true)
             sendCommand("cha", fromAutomation: true)
+            sendCommand("tasks", fromAutomation: true)
             sendCommand("message", fromAutomation: true)
 
         case "loginerror":
@@ -1111,6 +1112,9 @@ public final class MudGameStore {
                 kind: kind,
                 title: title
             )
+            if kind == "quest_next" && isShowingVendorSheet {
+                isShowingVendorSheet = false
+            }
             activeWarnToast = toast
             WuxiaHaptics.notify(kind == "quest_next" ? .success : .warning)
             if cmds.isEmpty, let autoMs = data["time"].int, autoMs > 0 {
@@ -2798,6 +2802,9 @@ public final class MudGameStore {
         // 书架秘籍「条件」查询结果直接以顶部轻提示展示，无需关闭书架窗
         if trimmed.hasPrefix("一本武功秘籍，里面记载了") {
             let toast = MudWarnToast(rawContent: trimmed, commands: [])
+            if kind == "quest_next" && isShowingVendorSheet {
+                isShowingVendorSheet = false
+            }
             activeWarnToast = toast
             let toastId = toast.id
             Task { @MainActor [weak self] in

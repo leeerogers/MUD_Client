@@ -191,6 +191,9 @@ struct RootView: View {
                                     Button {
                                         WuxiaHaptics.lightTap()
                                         store.sendCommand(btn.cmd)
+                                        if btn.cmd.hasPrefix("goto ") || btn.cmd.hasSuffix("_go") {
+                                            store.selectedTab = .jianghu
+                                        }
                                         store.activeWarnToast = nil
                                     } label: {
                                         HStack(spacing: 6) {
