@@ -202,6 +202,8 @@ public final class MudGameStore {
     public var warehouseMaxCount: Int = 50
 
     public var auctionItems: [MudAuctionEntry] = []
+    public var inspectedAuctionDesc: (id: String, rawDesc: String)?
+    public var auctionNotice: (text: String, isError: Bool)?
 
     public var mallCopper: Int = 0
     public var mallYuanbao: Int = 0
@@ -219,6 +221,7 @@ public final class MudGameStore {
     public var learnedSkills: [MudSkillEntry] = []
     public var inspectedSkillDesc: (id: String, rawDesc: String)?
     public var bookshelfItems: [MudBookEntry] = []
+    public var inspectedBookDesc: (index: Int, rawDesc: String)?
 
     public var masterOrFollowerTitle: String = ""
     public var activeMasterId: String?
@@ -259,6 +262,8 @@ public final class MudGameStore {
     public var leaderboardRows: [MudLeaderboardRow] = []
     public var leaderboardSubInfo: String = ""
     public var leaderboardMyTopRank: Int = 0
+    public var inspectedLeaderboardDesc: (rank: Int, rawDesc: String)?
+    public var leaderboardRuleDesc: String?
 
     // MARK: - 初始化
 
@@ -1366,6 +1371,21 @@ public final class MudGameStore {
             sendCommand("pm list", fromAutomation: true)
             return
         }
+        if let pid = data["id"].string, let desc = data["desc"].string {
+            inspectedAuctionDesc = (pid, desc)
+            return
+        }
+        if let notice = data["notice"].string, !notice.isEmpty {
+            let isErr = data["error"].boolValue
+            auctionNotice = (notice, isErr)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                if self?.auctionNotice?.text == notice {
+                    self?.auctionNotice = nil
+                }
+            }
+            return
+        }
         let now = Date()
         if let listArr = data["list"].array {
             auctionItems = listArr.compactMap { row -> MudAuctionEntry? in
@@ -1381,6 +1401,9 @@ public final class MudGameStore {
                     expireAt: now.addingTimeInterval(Double(remainMs) / 1000.0),
                     currentBidder: (bidder?.isEmpty ?? true) ? nil : bidder
                 )
+            }
+            if let curId = inspectedAuctionDesc?.id, !auctionItems.contains(where: { $0.id == curId }) {
+                inspectedAuctionDesc = nil
             }
         } else if let cols = data["item"].array, cols.count >= 4 {
             let id = cols[0].stringValue
@@ -1538,7 +1561,12 @@ public final class MudGameStore {
             inspectedSkillDesc = (sid, desc)
             return
         }
+        if let bIdx = data["book_index"].int, let bDesc = data["book_desc"].string {
+            inspectedBookDesc = (bIdx, bDesc)
+            return
+        }
         if let booksArr = data["books"].array {
+            inspectedBookDesc = nil
             bookshelfItems = booksArr.enumerated().compactMap { idx, val in
                 guard let cols = val.array, !cols.isEmpty else { return nil }
                 let raw = cols[0].stringValue
@@ -1797,6 +1825,16 @@ public final class MudGameStore {
             }
             return
         }
+        if let rk = data["rank"].int, let desc = data["desc"].string {
+            inspectedLeaderboardDesc = (rk, desc)
+            return
+        }
+        if let rule = data["rule"].string, !rule.isEmpty {
+            leaderboardRuleDesc = rule
+            return
+        }
+        inspectedLeaderboardDesc = nil
+        leaderboardRuleDesc = nil
         let sourceRows = data["scores"].array ?? data["tops"].array ?? data["weapons"].array ?? data["items"].array ?? []
         leaderboardRows = sourceRows.enumerated().compactMap { idx, row in
             guard let cols = row.array, cols.count >= 2 else { return nil }
@@ -2228,6 +2266,12 @@ public final class MudGameStore {
         packItems = []
         equippedSlots = [:]
         inspectedPackItem = nil
+        inspectedAuctionDesc = nil
+        auctionNotice = nil
+        inspectedSkillDesc = nil
+        inspectedBookDesc = nil
+        inspectedLeaderboardDesc = nil
+        leaderboardRuleDesc = nil
         isShowingVendorSheet = false
         isShowingMasterSheet = false
         isShowingTradeSheet = false

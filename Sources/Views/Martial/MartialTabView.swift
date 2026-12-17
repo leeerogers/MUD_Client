@@ -285,45 +285,82 @@ struct MartialTabView: View {
     // MARK: - 3. 随身书架
 
     private var bookshelfView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("随身秘籍书架")
-                        .font(WuxiaTheme.sectionSerifFont)
-                    Spacer()
-                    WuxiaActionChip("取回基础秘籍", style: .gold) {
-                        store.sendCommand("sbook clear")
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("随身秘籍书架")
+                            .font(WuxiaTheme.sectionSerifFont)
+                        Spacer()
+                        WuxiaActionChip("取回基础秘籍", style: .gold) {
+                            store.sendCommand("sbook clear")
+                        }
+                        WuxiaActionChip("刷新", style: .secondary) {
+                            store.sendCommand("sbook")
+                        }
                     }
-                    WuxiaActionChip("刷新", style: .secondary) {
-                        store.sendCommand("sbook")
-                    }
-                }
 
-                if store.bookshelfItems.isEmpty {
-                    Text("书架中暂无秘籍，可在背包点开秘籍选择「存到技能仓库」放入书架。")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                        .padding(.top, 28)
-                } else {
-                    ForEach(store.bookshelfItems) { book in
-                        WuxiaCard(padding: 11) {
-                            HStack {
-                                GradeTagBadge(grade: book.grade)
-                                Text(MudRichText.parse(book.rawName).attributed)
-                                    .font(WuxiaTheme.subheadlineFont)
-                                Spacer()
-                                WuxiaActionChip("条件", style: .secondary) {
-                                    store.sendCommand("sbook \(book.index)")
-                                }
-                                WuxiaActionChip("研读", style: .primary) {
-                                    store.sendCommand("study \(book.index)")
+                    if store.bookshelfItems.isEmpty {
+                        Text("书架中暂无秘籍，可在背包点开秘籍选择「存到技能仓库」放入书架。")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .padding(.top, 28)
+                    } else {
+                        ForEach(store.bookshelfItems) { book in
+                            let isExpanded = store.inspectedBookDesc?.index == book.index
+                            WuxiaCard(padding: 11) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        GradeTagBadge(grade: book.grade)
+                                        Text(MudRichText.parse(book.rawName).attributed)
+                                            .font(WuxiaTheme.subheadlineFont)
+                                        Spacer()
+                                        WuxiaActionChip(
+                                            isExpanded ? "收起" : "信息",
+                                            systemImage: isExpanded ? "chevron.up" : "info.circle",
+                                            style: .secondary
+                                        ) {
+                                            if isExpanded {
+                                                withAnimation(.easeInOut(duration: 0.16)) {
+                                                    store.inspectedBookDesc = nil
+                                                }
+                                            } else {
+                                                store.sendCommand("sbook \(book.index) inline", fromAutomation: true)
+                                            }
+                                        }
+                                        WuxiaActionChip("研读", style: .primary) {
+                                            store.sendCommand("study \(book.index)")
+                                        }
+                                    }
+
+                                    if let info = store.inspectedBookDesc, info.index == book.index {
+                                        Divider()
+                                        Text(MudRichText.parse(info.rawDesc).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
+                                            .lineSpacing(2)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(10)
+                                            .background(
+                                                WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            )
+                                    }
                                 }
                             }
+                            .id(book.index)
                         }
                     }
                 }
+                .padding(14)
             }
-            .padding(14)
+            .onChange(of: store.inspectedBookDesc?.index) { _, newIdx in
+                guard let newIdx else { return }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(newIdx)
+                    }
+                }
+            }
         }
     }
 }

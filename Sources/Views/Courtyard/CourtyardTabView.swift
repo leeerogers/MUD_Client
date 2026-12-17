@@ -682,14 +682,19 @@ struct LeaderboardTabView: View {
                         .font(WuxiaTheme.captionFont.weight(.semibold))
                         .foregroundStyle(WuxiaTheme.bronzeGold)
                 } else {
-                    Text("点击右侧按钮可端详榜上侠客或神兵")
+                    Text("点击「信息」可在对应条目下方展开详情")
                         .font(.caption2)
                         .foregroundStyle(WuxiaTheme.mutedInk)
                 }
                 Spacer()
-                Button("奖励规则") {
-                    store.sendCommand("reward \(rankType) 1")
-                    store.selectedTab = .jianghu
+                Button(store.leaderboardRuleDesc == nil ? "奖励规则" : "收起规则") {
+                    if store.leaderboardRuleDesc != nil {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            store.leaderboardRuleDesc = nil
+                        }
+                    } else {
+                        store.sendCommand("reward \(rankType) 1 inline", fromAutomation: true)
+                    }
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(WuxiaTheme.cinnabarRed)
@@ -697,60 +702,106 @@ struct LeaderboardTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 6)
 
-            ScrollView {
-                LazyVStack(spacing: 7) {
-                    if store.leaderboardRows.isEmpty {
-                        Text("当前分榜暂无上榜记录")
-                            .font(WuxiaTheme.captionFont)
-                            .foregroundStyle(WuxiaTheme.mutedInk)
-                            .padding(.top, 36)
-                    } else {
-                        ForEach(store.leaderboardRows) { row in
-                            WuxiaCard(padding: 10) {
-                                HStack(spacing: 8) {
-                                    Text("#\(row.rank)")
-                                        .font(WuxiaTheme.monoNumberFont)
-                                        .foregroundStyle(row.rank <= 3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                                        .frame(width: 30, alignment: .leading)
+            if let rule = store.leaderboardRuleDesc {
+                Text(MudRichText.parse(rule).attributed)
+                    .font(WuxiaTheme.captionFont)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(10)
+                    .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 6)
+            }
 
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(MudRichText.parse(row.rawName).attributed)
-                                            .font(WuxiaTheme.subheadlineFont)
-                                            .lineLimit(1)
-                                        Text(MudRichText.stripAllTags(row.rawValue))
-                                            .font(WuxiaTheme.monoNumberFont)
-                                            .foregroundStyle(WuxiaTheme.bronzeGold)
-                                    }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 7) {
+                        if store.leaderboardRows.isEmpty {
+                            Text("当前分榜暂无上榜记录")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .padding(.top, 36)
+                        } else {
+                            ForEach(store.leaderboardRows) { row in
+                                let isExpanded = store.inspectedLeaderboardDesc?.rank == row.rank
+                                WuxiaCard(padding: 10) {
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        HStack(spacing: 8) {
+                                            Text("#\(row.rank)")
+                                                .font(WuxiaTheme.monoNumberFont)
+                                                .foregroundStyle(row.rank <= 3 ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                                                .frame(width: 30, alignment: .leading)
 
-                                    Spacer(minLength: 4)
-
-                                    WuxiaActionChip("察看", style: .secondary) {
-                                        let cmd = subFilter.isEmpty
-                                            ? "stats \(rankType) \(row.rank)"
-                                            : "stats \(rankType) \(subFilter) \(row.rank)"
-                                        store.sendCommand(cmd)
-                                        store.selectedTab = .jianghu
-                                    }
-
-                                    if rankType == "top" {
-                                        let canChallenge = store.leaderboardMyTopRank == 0 || row.rank < store.leaderboardMyTopRank
-                                        if canChallenge {
-                                            WuxiaActionChip("擂台挑战", style: .primary) {
-                                                let cmd = subFilter.isEmpty
-                                                    ? "biwu \(row.rank)"
-                                                    : "biwu \(subFilter) \(row.rank)"
-                                                store.sendCommand(cmd)
-                                                store.selectedTab = .jianghu
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(MudRichText.parse(row.rawName).attributed)
+                                                    .font(WuxiaTheme.subheadlineFont)
+                                                    .lineLimit(1)
+                                                Text(MudRichText.stripAllTags(row.rawValue))
+                                                    .font(WuxiaTheme.monoNumberFont)
+                                                    .foregroundStyle(WuxiaTheme.bronzeGold)
                                             }
+
+                                            Spacer(minLength: 4)
+
+                                            WuxiaActionChip(
+                                                isExpanded ? "收起" : "信息",
+                                                systemImage: isExpanded ? "chevron.up" : "info.circle",
+                                                style: .secondary
+                                            ) {
+                                                if isExpanded {
+                                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                                        store.inspectedLeaderboardDesc = nil
+                                                    }
+                                                } else {
+                                                    let cmd = subFilter.isEmpty
+                                                        ? "stats \(rankType) \(row.rank) inline"
+                                                        : "stats \(rankType) \(subFilter) \(row.rank) inline"
+                                                    store.sendCommand(cmd, fromAutomation: true)
+                                                }
+                                            }
+
+                                            if rankType == "top" {
+                                                let canChallenge = store.leaderboardMyTopRank == 0 || row.rank < store.leaderboardMyTopRank
+                                                if canChallenge {
+                                                    WuxiaActionChip("擂台挑战", style: .primary) {
+                                                        let cmd = subFilter.isEmpty
+                                                            ? "biwu \(row.rank)"
+                                                            : "biwu \(subFilter) \(row.rank)"
+                                                        store.sendCommand(cmd)
+                                                        store.selectedTab = .jianghu
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if let info = store.inspectedLeaderboardDesc, info.rank == row.rank {
+                                            Divider()
+                                            Text(MudRichText.parse(info.rawDesc).attributed)
+                                                .font(WuxiaTheme.logBodyFont)
+                                                .lineSpacing(2)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(10)
+                                                .background(
+                                                    WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                )
                                         }
                                     }
                                 }
+                                .id(row.rank)
                             }
                         }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 12)
                 }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 12)
+                .onChange(of: store.inspectedLeaderboardDesc?.rank) { _, newRank in
+                    guard let newRank else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            proxy.scrollTo(newRank)
+                        }
+                    }
+                }
             }
         }
         .background(WuxiaTheme.canvasBackground)
@@ -820,7 +871,7 @@ struct AutomationTabView: View {
 
                 serverSettingToggle(key: "auto_get", title: "战后自动拾取战利品")
                 serverSettingToggle(key: "auto_pfm", title: "战斗自动施展绝招")
-                serverSettingToggle(key: "auto_work", title: "精力恢复自动续接采集/修炼")
+                serverSettingToggle(key: "auto_work", title: "学/练/打坐结束后自动去挖矿")
                 serverSettingToggle(key: "ban_pk", title: "江湖免战牌（PK 保护）")
                 serverSettingToggle(key: "off_fight", title: "拒绝他人比试切磋")
                 serverSettingToggle(key: "no_team", title: "拒绝他人组队邀请")

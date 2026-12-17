@@ -548,7 +548,20 @@ struct MarketTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 7)
 
-            TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+            if let notice = store.auctionNotice {
+                HStack(spacing: 6) {
+                    Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                        .font(.caption)
+                    Text(notice.text)
+                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                    Spacer()
+                }
+                .foregroundStyle(notice.isError ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 6)
+            }
+
+            ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 9) {
                         if store.auctionItems.isEmpty {
@@ -558,16 +571,19 @@ struct MarketTabView: View {
                                 .padding(.top, 44)
                         } else {
                             ForEach(store.auctionItems) { lot in
-                                let rem = lot.remainingSeconds(at: timeline.date)
+                                let isExpanded = store.inspectedAuctionDesc?.id == lot.id
                                 WuxiaCard(padding: 11) {
-                                    VStack(alignment: .leading, spacing: 7) {
+                                    VStack(alignment: .leading, spacing: 8) {
                                         HStack {
                                             Text(MudRichText.parse(lot.rawName).attributed)
                                                 .font(WuxiaTheme.sectionSerifFont)
                                             Spacer()
-                                            Text(rem > 0 ? String(format: "%02d:%02d", rem / 60, rem % 60) : "即将结算")
-                                                .font(WuxiaTheme.monoNumberFont)
-                                                .foregroundStyle(rem < 60 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                                            TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+                                                let rem = lot.remainingSeconds(at: timeline.date)
+                                                Text(rem > 0 ? String(format: "%02d:%02d", rem / 60, rem % 60) : "即将结算")
+                                                    .font(WuxiaTheme.monoNumberFont)
+                                                    .foregroundStyle(rem < 60 ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                                            }
                                         }
 
                                         HStack {
@@ -581,8 +597,18 @@ struct MarketTabView: View {
                                         }
 
                                         HStack(spacing: 6) {
-                                            WuxiaActionChip("察看", style: .secondary) {
-                                                store.sendCommand("pm show \(lot.id)")
+                                            WuxiaActionChip(
+                                                isExpanded ? "收起" : "信息",
+                                                systemImage: isExpanded ? "chevron.up" : "info.circle",
+                                                style: .secondary
+                                            ) {
+                                                if isExpanded {
+                                                    withAnimation(.easeInOut(duration: 0.16)) {
+                                                        store.inspectedAuctionDesc = nil
+                                                    }
+                                                } else {
+                                                    store.sendCommand("pm show \(lot.id) inline", fromAutomation: true)
+                                                }
                                             }
                                             WuxiaActionChip("+10%", style: .gold) {
                                                 store.sendCommand("pm add \(lot.id) 10")
@@ -594,13 +620,35 @@ struct MarketTabView: View {
                                                 store.sendCommand("pm add \(lot.id) 100")
                                             }
                                         }
+
+                                        if let info = store.inspectedAuctionDesc, info.id == lot.id {
+                                            Divider()
+                                            Text(MudRichText.parse(info.rawDesc).attributed)
+                                                .font(WuxiaTheme.logBodyFont)
+                                                .lineSpacing(2)
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                                .padding(10)
+                                                .background(
+                                                    WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                                                    in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                )
+                                        }
                                     }
                                 }
+                                .id(lot.id)
                             }
                         }
                     }
                     .padding(.horizontal, 14)
                     .padding(.bottom, 14)
+                }
+                .onChange(of: store.inspectedAuctionDesc?.id) { _, newId in
+                    guard let newId else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            proxy.scrollTo(newId)
+                        }
+                    }
                 }
             }
         }

@@ -449,35 +449,72 @@ struct MasterTeachingSheet: View {
     }
 
     private var followerBookshelfView: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 9) {
-                if store.bookshelfItems.isEmpty {
-                    Text("主公随身书架暂无秘籍")
-                        .font(WuxiaTheme.captionFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                        .padding(.top, 36)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                } else if let fid = store.activeFollowerSkillOwnerId {
-                    ForEach(store.bookshelfItems) { book in
-                        WuxiaCard(padding: 11) {
-                            HStack {
-                                GradeTagBadge(grade: book.grade)
-                                Text(MudRichText.parse(book.rawName).attributed)
-                                    .font(WuxiaTheme.subheadlineFont)
-                                Spacer()
-                                WuxiaActionChip("条件", style: .secondary) {
-                                    store.sendCommand("sbook \(book.index)")
-                                }
-                                WuxiaActionChip("令其研读", style: .primary) {
-                                    store.sendCommand("dc \(fid) study \(book.index)")
-                                    dismiss()
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 9) {
+                    if store.bookshelfItems.isEmpty {
+                        Text("主公随身书架暂无秘籍")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .padding(.top, 36)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    } else if let fid = store.activeFollowerSkillOwnerId {
+                        ForEach(store.bookshelfItems) { book in
+                            let isExpanded = store.inspectedBookDesc?.index == book.index
+                            WuxiaCard(padding: 11) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        GradeTagBadge(grade: book.grade)
+                                        Text(MudRichText.parse(book.rawName).attributed)
+                                            .font(WuxiaTheme.subheadlineFont)
+                                        Spacer()
+                                        WuxiaActionChip(
+                                            isExpanded ? "收起" : "信息",
+                                            systemImage: isExpanded ? "chevron.up" : "info.circle",
+                                            style: .secondary
+                                        ) {
+                                            if isExpanded {
+                                                withAnimation(.easeInOut(duration: 0.16)) {
+                                                    store.inspectedBookDesc = nil
+                                                }
+                                            } else {
+                                                store.sendCommand("sbook \(book.index) inline", fromAutomation: true)
+                                            }
+                                        }
+                                        WuxiaActionChip("令其研读", style: .primary) {
+                                            store.sendCommand("dc \(fid) study \(book.index)")
+                                            dismiss()
+                                        }
+                                    }
+
+                                    if let info = store.inspectedBookDesc, info.index == book.index {
+                                        Divider()
+                                        Text(MudRichText.parse(info.rawDesc).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
+                                            .lineSpacing(2)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(10)
+                                            .background(
+                                                WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            )
+                                    }
                                 }
                             }
+                            .id(book.index)
                         }
                     }
                 }
+                .padding(14)
             }
-            .padding(14)
+            .onChange(of: store.inspectedBookDesc?.index) { _, newIdx in
+                guard let newIdx else { return }
+                DispatchQueue.main.async {
+                    withAnimation(.easeOut(duration: 0.18)) {
+                        proxy.scrollTo(newIdx)
+                    }
+                }
+            }
         }
     }
 }
