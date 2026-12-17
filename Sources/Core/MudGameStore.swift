@@ -2031,8 +2031,10 @@ public final class MudGameStore {
         next.pot = data["pot"].intValue
         next.mp = data["mp"].intValue
         next.maxMp = max(1, data["maxMp"].int ?? 1)
-        next.jinzhenCount = data["jinzhenCount"].intValue
-        next.tongrenCount = data["tongrenCount"].intValue
+        next.jinzhenCount = data["tier1CopperTotal"].int ?? data["jinzhenCount"].intValue
+        next.tongrenCount = data["tier2CopperTotal"].int ?? data["tongrenCount"].intValue
+        next.xtongrenCount = data["xtongrenCount"].intValue
+        next.dtongrenCount = data["dtongrenCount"].intValue
         next.useItem = data["useItem"].bool ?? true
         next.rushingId = data["rushingId"].stringValue
         next.bonusSummary = data["bonusSummary"].stringValue
@@ -2049,7 +2051,8 @@ public final class MudGameStore {
                     total: max(1, m["total"].int ?? 1),
                     focus: m["focus"].stringValue,
                     unlocked: m["unlocked"].boolValue,
-                    unlockHint: m["unlockHint"].stringValue
+                    unlockHint: m["unlockHint"].stringValue,
+                    itemCount: m["itemCount"].intValue
                 )
             }
         }

@@ -508,9 +508,32 @@ private struct MeridianCultivationView: View {
 
                     Spacer()
 
-                    Text("金针 \(jm.jinzhenCount) · 铜人 \(jm.tongrenCount)")
+                    Text("小铜人 \(jm.jinzhenCount) · 大铜人 \(jm.tongrenCount)")
                         .font(WuxiaTheme.captionFont)
                         .foregroundStyle(WuxiaTheme.bronzeGold)
+                }
+
+                if jm.xtongrenCount + jm.dtongrenCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                        Text("待开光：无名小铜人 ×\(jm.xtongrenCount) · 无名大铜人 ×\(jm.dtongrenCount)")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
+                        Spacer(minLength: 4)
+                        WuxiaActionChip("一键开光", style: .gold) {
+                            store.sendCommand("jingmai appraise")
+                        }
+                    }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 6)
+                    .background(
+                        WuxiaTheme.bronzeGold.opacity(0.12),
+                        in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    )
                 }
 
                 if !jm.bonusSummary.isEmpty {
@@ -608,11 +631,19 @@ private struct MeridianCultivationView: View {
                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                                 .lineLimit(1)
 
-                            HStack {
+                            HStack(spacing: 4) {
                                 Text("\(m.done)/\(m.total) 穴")
                                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                     .foregroundStyle(m.isCompleted ? WuxiaTheme.jadeGreen : (m.done > 0 ? WuxiaTheme.bronzeGold : WuxiaTheme.mutedInk))
-                                Spacer()
+                                Spacer(minLength: 2)
+                                if m.itemCount > 0 && !m.isCompleted {
+                                    Text("铜×\(m.itemCount)")
+                                        .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1)
+                                        .background(WuxiaTheme.jadeGreen.opacity(0.14), in: Capsule())
+                                }
                             }
                         }
                         .padding(8)
@@ -703,7 +734,7 @@ private struct MeridianCultivationView: View {
                                 store.sendCommand("shenxing go yz/yaopu")
                                 store.selectedTab = .jianghu
                             }
-                            Text("（购《针灸铜人图经》或请教经络学）")
+                            Text("（购《针灸铜人图经》、无名铜人或请教经络学）")
                                 .font(WuxiaTheme.captionFont)
                                 .foregroundStyle(WuxiaTheme.mutedInk)
                         }

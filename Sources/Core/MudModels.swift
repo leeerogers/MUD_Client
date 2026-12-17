@@ -732,6 +732,7 @@ public struct MudMeridianSummary: Identifiable, Equatable, Sendable {
     public let focus: String
     public let unlocked: Bool
     public let unlockHint: String
+    public let itemCount: Int
 
     public var isCompleted: Bool { total > 0 && done >= total }
 }
@@ -778,6 +779,8 @@ public struct MudMeridianState: Equatable, Sendable {
     public var maxMp: Int = 0
     public var jinzhenCount: Int = 0
     public var tongrenCount: Int = 0
+    public var xtongrenCount: Int = 0
+    public var dtongrenCount: Int = 0
     public var useItem: Bool = true
     public var rushingId: String = ""
     public var bonusSummary: String = ""
