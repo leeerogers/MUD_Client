@@ -675,6 +675,7 @@ struct MainTabShellView: View {
         case .martial:
             store.sendCommand("score", fromAutomation: true)
             store.sendCommand("cha", fromAutomation: true)
+            store.sendCommand("jingmai", fromAutomation: true)
         case .market:
             store.sendCommand("shop", fromAutomation: true)
             store.sendCommand("pm list", fromAutomation: true)

@@ -144,6 +144,7 @@ public struct MudActivityState: Equatable, Sendable {
 
     public var sealCharacter: String {
         if title.contains("打坐") || title.contains("冥想") { return "坐" }
+        if title.contains("冲脉") { return "脉" }
         if title.contains("疗伤") { return "疗" }
         if title.contains("挖矿") || title.contains("采药") || title.contains("钓鱼") || title.contains("工作") { return "工" }
         if title.contains("练习") || title.contains("学习") || title.contains("读书") || title.contains("领悟") { return "修" }
@@ -718,4 +719,71 @@ public struct MudTriggerRule: Codable, Identifiable, Equatable, Sendable {
         self.isEnabled = isEnabled
         self.cooldownSeconds = cooldownSeconds
     }
+}
+
+// MARK: - 大小周天二十一脉 · 四百七十九穴经脉模型
+
+public struct MudMeridianSummary: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let tier: Int
+    public let done: Int
+    public let total: Int
+    public let focus: String
+    public let unlocked: Bool
+    public let unlockHint: String
+
+    public var isCompleted: Bool { total > 0 && done >= total }
+}
+
+public struct MudMeridianDetail: Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let tier: Int
+    public let focus: String
+    public let desc: String
+    public let done: Int
+    public let total: Int
+    public let unlocked: Bool
+    public let unlockHint: String
+    public let nextName: String
+    public let nextPot: Int
+    public let nextMp: Int
+    public let baseRate: Int
+    public let effRate: Int
+    public let itemName: String
+    public let itemCount: Int
+    public let perPointText: String
+    public let completeText: String
+    public let points: [String]
+
+    public var isCompleted: Bool { total > 0 && done >= total }
+}
+
+public struct MudMeridianState: Equatable, Sendable {
+    public var tier1Done: Int = 0
+    public var tier1Total: Int = 195
+    public var tier2Done: Int = 0
+    public var tier2Total: Int = 284
+    public var totalDone: Int = 0
+    public var totalMax: Int = 479
+    public var xiaoDone: Bool = false
+    public var daDone: Bool = false
+    public var tier2Unlocked: Bool = false
+    public var forceLv: Int = 0
+    public var reqForce: Int = 80
+    public var jingluoLv: Int = 0
+    public var pot: Int = 0
+    public var mp: Int = 0
+    public var maxMp: Int = 0
+    public var jinzhenCount: Int = 0
+    public var tongrenCount: Int = 0
+    public var useItem: Bool = true
+    public var rushingId: String = ""
+    public var bonusSummary: String = ""
+    public var meridians: [MudMeridianSummary] = []
+    public var selected: MudMeridianDetail? = nil
+    public var hasLoaded: Bool = false
+
+    public init() {}
 }

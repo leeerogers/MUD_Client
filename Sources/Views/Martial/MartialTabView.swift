@@ -8,12 +8,14 @@ struct MartialTabView: View {
         case enableSlots = 0
         case allSkills = 1
         case bookshelf = 2
+        case meridian = 3
 
         var title: String {
             switch self {
             case .enableSlots: return "激发配招"
             case .allSkills: return "已学武功"
             case .bookshelf: return "随身书架"
+            case .meridian: return "周天经脉"
             }
         }
     }
@@ -73,6 +75,8 @@ struct MartialTabView: View {
                         store.sendCommand("cha", fromAutomation: true)
                     case .bookshelf:
                         store.sendCommand("sbook", fromAutomation: true)
+                    case .meridian:
+                        store.sendCommand("jingmai", fromAutomation: true)
                     }
                 }
 
@@ -85,6 +89,8 @@ struct MartialTabView: View {
                     allLearnedSkillsView
                 case .bookshelf:
                     bookshelfView
+                case .meridian:
+                    MeridianCultivationView(store: store)
                 }
             }
             .background(WuxiaTheme.canvasBackground)
@@ -358,6 +364,535 @@ struct MartialTabView: View {
                 DispatchQueue.main.async {
                     withAnimation(.easeOut(duration: 0.18)) {
                         proxy.scrollTo(newIdx)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 4. 大小周天二十一脉 · 四百七十九穴可视化经脉页
+
+private struct MeridianCultivationView: View {
+    @Bindable var store: MudGameStore
+    @State private var activeTier: Int = 1
+    @State private var inspectedAcupointIndex: Int?
+    @State private var showFullBonusSummary: Bool = false
+
+    private let meridianColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
+    private let acupointColumns = [
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8),
+        GridItem(.flexible(), spacing: 8)
+    ]
+
+    var body: some View {
+        let jm = store.meridianState
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                overviewCard(jm)
+                tierSelectorAndGrid(jm)
+                if let sel = jm.selected {
+                    selectedControlCard(jm: jm, sel: sel)
+                    acupointAtlasCard(sel: sel)
+                } else if !jm.hasLoaded {
+                    WuxiaCard {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text("正在调阅体内周天经络气脉……")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .center)
+                        .padding(.vertical, 12)
+                    }
+                }
+            }
+            .padding(14)
+        }
+        .onAppear {
+            if !store.meridianState.hasLoaded {
+                store.sendCommand("jingmai", fromAutomation: true)
+            } else if let selTier = store.meridianState.selected?.tier {
+                activeTier = selTier
+            }
+        }
+        .onChange(of: store.meridianState.selected?.id) { _, _ in
+            inspectedAcupointIndex = nil
+            if let selTier = store.meridianState.selected?.tier {
+                activeTier = selTier
+            }
+        }
+    }
+
+    private func overviewCard(_ jm: MudMeridianState) -> some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 6) {
+                    Text("周天总脉象")
+                        .font(WuxiaTheme.sectionSerifFont)
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                    Text("\(jm.totalDone)/\(jm.totalMax) 穴")
+                        .font(WuxiaTheme.monoNumberFont)
+                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                    if jm.daDone {
+                        Text("周天大圆满")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                    } else if jm.xiaoDone {
+                        Text("小周天贯通")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(WuxiaTheme.bronzeGold.opacity(0.16), in: Capsule())
+                    }
+                    Spacer()
+                    WuxiaActionChip("刷新", style: .secondary) {
+                        store.sendCommand("jingmai", fromAutomation: true)
+                    }
+                }
+
+                VStack(spacing: 6) {
+                    HStack {
+                        Text("小周天 · 奇经九脉")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Spacer()
+                        Text("\(jm.tier1Done) / \(jm.tier1Total)")
+                            .font(WuxiaTheme.monoNumberFont)
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+                    ProgressView(value: Double(jm.tier1Done), total: Double(max(1, jm.tier1Total)))
+                        .tint(WuxiaTheme.jadeGreen)
+
+                    HStack {
+                        Text("大周天 · 十二正经")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                        Spacer()
+                        if jm.tier2Unlocked || jm.tier2Done > 0 {
+                            Text("\(jm.tier2Done) / \(jm.tier2Total)")
+                                .font(WuxiaTheme.monoNumberFont)
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                        } else {
+                            Text("小周天满且达宗师开启 (\(jm.tier2Done)/\(jm.tier2Total))")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                        }
+                    }
+                    ProgressView(value: Double(jm.tier2Done), total: Double(max(1, jm.tier2Total)))
+                        .tint(WuxiaTheme.bronzeGold)
+                }
+
+                let forceMet = jm.forceLv >= jm.reqForce
+                HStack(spacing: 10) {
+                    Label(
+                        "内功 \(jm.forceLv)/\(jm.reqForce)",
+                        systemImage: forceMet ? "checkmark.circle.fill" : "exclamationmark.circle"
+                    )
+                    .font(WuxiaTheme.captionFont)
+                    .foregroundStyle(forceMet ? WuxiaTheme.jadeGreen : WuxiaTheme.cinnabarRed)
+
+                    Text("经络学 Lv.\(jm.jingluoLv)")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.qiAzure)
+
+                    Spacer()
+
+                    Text("金针 \(jm.jinzhenCount) · 铜人 \(jm.tongrenCount)")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                }
+
+                if !jm.bonusSummary.isEmpty {
+                    Divider()
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.16)) {
+                            showFullBonusSummary.toggle()
+                        }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("已激活经脉总增益")
+                                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                                Spacer()
+                                Image(systemName: showFullBonusSummary ? "chevron.up" : "chevron.down")
+                                    .font(.caption2)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                            }
+                            Text(MudRichText.stripAllTags(jm.bonusSummary))
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                .lineLimit(showFullBonusSummary ? nil : 2)
+                                .multilineTextAlignment(.leading)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func tierSelectorAndGrid(_ jm: MudMeridianState) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                WuxiaActionChip(
+                    "小周天 · 九脉 (\(jm.tier1Done)/\(jm.tier1Total))",
+                    systemImage: activeTier == 1 ? "sparkles" : nil,
+                    style: activeTier == 1 ? .primary : .secondary
+                ) {
+                    activeTier = 1
+                    if let first = jm.meridians.first(where: { $0.tier == 1 }), jm.selected?.tier != 1 {
+                        store.sendCommand("jingmai select \(first.id)", fromAutomation: true)
+                    }
+                }
+
+                WuxiaActionChip(
+                    "大周天 · 十二正经 (\(jm.tier2Done)/\(jm.tier2Total))",
+                    systemImage: activeTier == 2 ? "sun.max.fill" : (jm.tier2Unlocked ? nil : "lock.fill"),
+                    style: activeTier == 2 ? .gold : .secondary
+                ) {
+                    activeTier = 2
+                    if let first = jm.meridians.first(where: { $0.tier == 2 }), jm.selected?.tier != 2 {
+                        store.sendCommand("jingmai select \(first.id)", fromAutomation: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            let list = jm.meridians.filter { $0.tier == activeTier }
+            LazyVGrid(columns: meridianColumns, spacing: 8) {
+                ForEach(list) { m in
+                    let isSelected = jm.selected?.id == m.id
+                    let isRushing = jm.rushingId == m.id
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        store.sendCommand("jingmai select \(m.id)", fromAutomation: true)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 3) {
+                                Text(m.name)
+                                    .font(.system(size: 12.5, weight: .bold, design: .serif))
+                                    .foregroundStyle(m.unlocked ? WuxiaTheme.primaryInk : WuxiaTheme.mutedInk)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.8)
+                                Spacer(minLength: 2)
+                                if isRushing {
+                                    Image(systemName: "bolt.circle.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                } else if m.isCompleted {
+                                    Image(systemName: "checkmark.seal.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                                } else if !m.unlocked {
+                                    Image(systemName: "lock.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.mutedInk)
+                                }
+                            }
+
+                            Text(m.focus)
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                .lineLimit(1)
+
+                            HStack {
+                                Text("\(m.done)/\(m.total) 穴")
+                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(m.isCompleted ? WuxiaTheme.jadeGreen : (m.done > 0 ? WuxiaTheme.bronzeGold : WuxiaTheme.mutedInk))
+                                Spacer()
+                            }
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(isSelected ? WuxiaTheme.bronzeGold.opacity(0.14) : WuxiaTheme.cardBackground)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? WuxiaTheme.bronzeGold : (m.isCompleted ? WuxiaTheme.jadeGreen.opacity(0.45) : WuxiaTheme.hairlineBorder),
+                                    lineWidth: isSelected ? 1.5 : 0.8
+                                )
+                        )
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func selectedControlCard(jm: MudMeridianState, sel: MudMeridianDetail) -> some View {
+        let isRushingThis = jm.rushingId == sel.id
+        return WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text("【\(sel.name)】")
+                        .font(WuxiaTheme.titleSerifFont)
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                    Text(sel.tier == 1 ? "小周天" : "大周天")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(sel.tier == 1 ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            (sel.tier == 1 ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold).opacity(0.14),
+                            in: Capsule()
+                        )
+                    Spacer()
+                    Text("已通 \(sel.done)/\(sel.total) 穴")
+                        .font(WuxiaTheme.monoNumberFont)
+                        .foregroundStyle(sel.isCompleted ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                }
+
+                Text(sel.desc)
+                    .font(WuxiaTheme.captionFont)
+                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("◆ 单穴加成：\(MudRichText.stripAllTags(sel.perPointText))")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                    Text("★ 整脉贯通：\(MudRichText.stripAllTags(sel.completeText))")
+                        .font(WuxiaTheme.captionFont)
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                }
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    WuxiaTheme.elevatedSlotBackground.opacity(0.75),
+                    in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                )
+
+                Divider()
+
+                if sel.isCompleted {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.seal.fill")
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                        Text("此脉 \(sel.total) 处要穴已圆满贯通，周天真气运转无碍。")
+                            .font(WuxiaTheme.subheadlineFont)
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+                } else if !sel.unlocked {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "lock.shield.fill")
+                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                            Text("尚未满足冲脉条件：\(sel.unlockHint)")
+                                .font(WuxiaTheme.subheadlineFont)
+                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                        }
+                        HStack(spacing: 8) {
+                            WuxiaActionChip("前往扬州药铺找平一指", systemImage: "cross.case.fill", style: .gold) {
+                                store.sendCommand("shenxing go yz/yaopu")
+                                store.selectedTab = .jianghu
+                            }
+                            Text("（购《针灸铜人图经》或请教经络学）")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                        }
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("当前待冲：")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                            Text("第 \(sel.done + 1) 穴 ·「\(sel.nextName)」")
+                                .font(WuxiaTheme.subheadlineFont.weight(.bold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                            Spacer()
+                            Text("成功率 \(sel.effRate)%")
+                                .font(WuxiaTheme.monoNumberFont)
+                                .foregroundStyle(sel.effRate >= 100 ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                        }
+
+                        HStack(spacing: 12) {
+                            Text("需潜能：\(sel.nextPot)")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(jm.pot >= sel.nextPot ? WuxiaTheme.secondaryInk : WuxiaTheme.cinnabarRed)
+                            Text("需真气：\(sel.nextMp)（当前 \(jm.mp)）")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(jm.mp >= sel.nextMp ? WuxiaTheme.qiAzure : WuxiaTheme.cinnabarRed)
+                            Spacer()
+                        }
+
+                        HStack(spacing: 8) {
+                            Button {
+                                WuxiaHaptics.lightTap()
+                                store.sendCommand("jingmai toggle_item", fromAutomation: true)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: jm.useItem ? "checkmark.square.fill" : "square")
+                                        .foregroundStyle(jm.useItem ? WuxiaTheme.jadeGreen : WuxiaTheme.mutedInk)
+                                    Text("辅以\(sel.itemName)稳通（余 \(sel.itemCount)）")
+                                        .font(WuxiaTheme.captionFont)
+                                        .foregroundStyle(WuxiaTheme.primaryInk)
+                                }
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+
+                            Spacer()
+
+                            Button {
+                                WuxiaHaptics.lightTap()
+                                store.sendCommand("shenxing go yz/yaopu")
+                                store.selectedTab = .jianghu
+                            } label: {
+                                Text("去药铺补给")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    .frame(minHeight: 36)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        HStack(spacing: 10) {
+                            WuxiaActionChip(
+                                "单次冲穴",
+                                systemImage: "sparkles",
+                                style: .gold
+                            ) {
+                                store.sendCommand("jingmai once \(sel.id)")
+                            }
+
+                            if isRushingThis {
+                                WuxiaActionChip(
+                                    "停止行功（冲脉中…）",
+                                    systemImage: "stop.circle.fill",
+                                    style: .danger
+                                ) {
+                                    store.sendCommand("jingmai stop")
+                                }
+                            } else {
+                                WuxiaActionChip(
+                                    "挂机连续冲脉",
+                                    systemImage: "figure.mind.and.body",
+                                    style: .primary
+                                ) {
+                                    store.sendCommand("jingmai auto \(sel.id)")
+                                }
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func acupointAtlasCard(sel: MudMeridianDetail) -> some View {
+        WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("【\(sel.name)】经络穴位图谱（共 \(sel.points.count) 穴）")
+                        .font(WuxiaTheme.sectionSerifFont)
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                    Spacer()
+                    HStack(spacing: 8) {
+                        HStack(spacing: 3) {
+                            Circle().fill(WuxiaTheme.jadeGreen).frame(width: 7, height: 7)
+                            Text("已通").font(.system(size: 10.5)).foregroundStyle(WuxiaTheme.secondaryInk)
+                        }
+                        HStack(spacing: 3) {
+                            Circle().fill(WuxiaTheme.bronzeGold).frame(width: 7, height: 7)
+                            Text("待冲").font(.system(size: 10.5)).foregroundStyle(WuxiaTheme.secondaryInk)
+                        }
+                    }
+                }
+
+                if let idx = inspectedAcupointIndex, idx >= 0, idx < sel.points.count {
+                    let ptName = sel.points[idx]
+                    let statusLabel = idx < sel.done ? "已冲通" : (idx == sel.done ? "当前待冲击要穴" : "尚未冲通")
+                    let statusColor = idx < sel.done ? WuxiaTheme.jadeGreen : (idx == sel.done ? WuxiaTheme.bronzeGold : WuxiaTheme.mutedInk)
+                    HStack(spacing: 6) {
+                        Text("第 \(String(format: "%02d", idx + 1)) 穴 · \(ptName)")
+                            .font(WuxiaTheme.subheadlineFont.weight(.semibold))
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                        Text(statusLabel)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(statusColor)
+                        Spacer()
+                        Text(MudRichText.stripAllTags(sel.perPointText))
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                    }
+                    .padding(8)
+                    .background(
+                        WuxiaTheme.elevatedSlotBackground,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    )
+                }
+
+                LazyVGrid(columns: acupointColumns, spacing: 7) {
+                    ForEach(Array(sel.points.enumerated()), id: \.offset) { idx, ptName in
+                        let isDone = idx < sel.done
+                        let isCurrent = idx == sel.done && sel.unlocked && !sel.isCompleted
+                        let isInspected = inspectedAcupointIndex == idx
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            withAnimation(.easeInOut(duration: 0.14)) {
+                                inspectedAcupointIndex = (inspectedAcupointIndex == idx) ? nil : idx
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: isDone ? "circle.fill" : (isCurrent ? "target" : "circle.dotted"))
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(isDone ? WuxiaTheme.jadeGreen : (isCurrent ? WuxiaTheme.bronzeGold : WuxiaTheme.mutedInk))
+
+                                Text(String(format: "%02d", idx + 1))
+                                    .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+
+                                Text(ptName)
+                                    .font(.system(size: 12, weight: isDone || isCurrent ? .semibold : .regular))
+                                    .foregroundStyle(isDone ? WuxiaTheme.jadeGreen : (isCurrent ? WuxiaTheme.bronzeGold : WuxiaTheme.secondaryInk))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.75)
+
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 7)
+                            .frame(maxWidth: .infinity, minHeight: 38)
+                            .background(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .fill(
+                                        isCurrent
+                                            ? WuxiaTheme.bronzeGold.opacity(0.15)
+                                            : (isDone ? WuxiaTheme.jadeGreen.opacity(0.09) : WuxiaTheme.elevatedSlotBackground.opacity(0.55))
+                                    )
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                    .strokeBorder(
+                                        isInspected
+                                            ? WuxiaTheme.cinnabarRed
+                                            : (isCurrent ? WuxiaTheme.bronzeGold : (isDone ? WuxiaTheme.jadeGreen.opacity(0.4) : WuxiaTheme.hairlineBorder)),
+                                        lineWidth: (isCurrent || isInspected) ? 1.3 : 0.7
+                                    )
+                            )
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }

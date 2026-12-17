@@ -247,6 +247,7 @@ public final class MudGameStore {
     public var inspectedSkillDesc: (id: String, rawDesc: String)?
     public var bookshelfItems: [MudBookEntry] = []
     public var inspectedBookDesc: (index: Int, rawDesc: String)?
+    public var meridianState = MudMeridianState()
 
     public var masterOrFollowerTitle: String = ""
     public var activeMasterId: String?
@@ -1077,6 +1078,9 @@ public final class MudGameStore {
             } else {
                 let wasBusy = activityState != nil
                 activityState = nil
+                if !meridianState.rushingId.isEmpty {
+                    meridianState.rushingId = ""
+                }
                 if wasBusy {
                     requestThrottledScoreSync(force: true)
                 }
@@ -1235,6 +1239,8 @@ public final class MudGameStore {
             handleSkillsDialog(data, isMasterMode: false)
         case "master":
             handleSkillsDialog(data, isMasterMode: true)
+        case "jingmai":
+            handleMeridianDialog(data)
         case "tasks":
             if let itemId = data["id"].string, !itemId.isEmpty {
                 let newState = data["state"].intValue
@@ -2004,6 +2010,83 @@ public final class MudGameStore {
                 // 学习/练习消耗潜能时节流同步最新潜能余额
                 requestThrottledScoreSync(force: false)
             }
+        }
+    }
+
+    private func handleMeridianDialog(_ data: MudJSONValue) {
+        var next = MudMeridianState()
+        next.hasLoaded = true
+        next.tier1Done = data["tier1Done"].intValue
+        next.tier1Total = max(1, data["tier1Total"].int ?? 195)
+        next.tier2Done = data["tier2Done"].intValue
+        next.tier2Total = max(1, data["tier2Total"].int ?? 284)
+        next.totalDone = data["totalDone"].intValue
+        next.totalMax = max(1, data["totalMax"].int ?? 479)
+        next.xiaoDone = data["xiaoDone"].boolValue
+        next.daDone = data["daDone"].boolValue
+        next.tier2Unlocked = data["tier2Unlocked"].boolValue
+        next.forceLv = data["forceLv"].intValue
+        next.reqForce = data["reqForce"].intValue
+        next.jingluoLv = data["jingluoLv"].intValue
+        next.pot = data["pot"].intValue
+        next.mp = data["mp"].intValue
+        next.maxMp = max(1, data["maxMp"].int ?? 1)
+        next.jinzhenCount = data["jinzhenCount"].intValue
+        next.tongrenCount = data["tongrenCount"].intValue
+        next.useItem = data["useItem"].bool ?? true
+        next.rushingId = data["rushingId"].stringValue
+        next.bonusSummary = data["bonusSummary"].stringValue
+
+        if let arr = data["meridians"].array {
+            next.meridians = arr.compactMap { m in
+                let mid = m["id"].stringValue
+                guard !mid.isEmpty else { return nil }
+                return MudMeridianSummary(
+                    id: mid,
+                    name: m["name"].stringValue,
+                    tier: m["tier"].int ?? 1,
+                    done: m["done"].intValue,
+                    total: max(1, m["total"].int ?? 1),
+                    focus: m["focus"].stringValue,
+                    unlocked: m["unlocked"].boolValue,
+                    unlockHint: m["unlockHint"].stringValue
+                )
+            }
+        }
+
+        let sel = data["selected"]
+        let selId = sel["id"].stringValue
+        if !selId.isEmpty {
+            let pts = (sel["points"].array ?? []).map { $0.stringValue }.filter { !$0.isEmpty }
+            next.selected = MudMeridianDetail(
+                id: selId,
+                name: sel["name"].stringValue,
+                tier: sel["tier"].int ?? 1,
+                focus: sel["focus"].stringValue,
+                desc: sel["desc"].stringValue,
+                done: sel["done"].intValue,
+                total: max(1, sel["total"].int ?? max(1, pts.count)),
+                unlocked: sel["unlocked"].boolValue,
+                unlockHint: sel["unlockHint"].stringValue,
+                nextName: sel["nextName"].stringValue,
+                nextPot: sel["nextPot"].intValue,
+                nextMp: sel["nextMp"].intValue,
+                baseRate: sel["baseRate"].intValue,
+                effRate: sel["effRate"].intValue,
+                itemName: sel["itemName"].stringValue,
+                itemCount: sel["itemCount"].intValue,
+                perPointText: sel["perPointText"].stringValue,
+                completeText: sel["completeText"].stringValue,
+                points: pts
+            )
+        }
+
+        meridianState = next
+        if data["pot"].int != nil {
+            myScore.pot = next.pot
+        }
+        if data["mp"].int != nil {
+            myScore.mp = next.mp
         }
     }
 
