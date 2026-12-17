@@ -160,8 +160,14 @@ jobs:
           hdrs = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
           base = "https://api.appstoreconnect.apple.com/v1"
 
+          from requests.adapters import HTTPAdapter
+          from urllib3.util.retry import Retry
+
+          sess = requests.Session()
+          sess.mount("https://", HTTPAdapter(max_retries=Retry(total=4, backoff_factor=1.5, allowed_methods=None)))
+
           def api_get(path, params=None):
-              r = requests.get(base + path, headers=hdrs, params=params, timeout=20)
+              r = sess.get(base + path, headers=hdrs, params=params, timeout=25)
               r.raise_for_status()
               return r.json()
 
@@ -170,11 +176,11 @@ jobs:
           if exact:
               bundle_id = exact[0]["id"]
           else:
-              r = requests.post(
+              r = sess.post(
                   base + "/bundleIds",
                   headers=hdrs,
                   json={"data": {"type": "bundleIds", "attributes": {"identifier": bundle_ident, "name": "WuShenMud", "platform": "IOS"}}},
-                  timeout=20,
+                  timeout=25,
               )
               r.raise_for_status()
               bundle_id = r.json()["data"]["id"]
@@ -196,7 +202,7 @@ jobs:
           existing_profs = api_get("/profiles", {"filter[name]": prof_name}).get("data", [])
           for ep in existing_profs:
               if ep["attributes"]["name"] == prof_name:
-                  requests.delete(f"{base}/profiles/{ep['id']}", headers=hdrs, timeout=20)
+                  sess.delete(f"{base}/profiles/{ep['id']}", headers=hdrs, timeout=25)
 
           rels = {
               "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}},
@@ -207,7 +213,7 @@ jobs:
               rels["devices"] = {"data": [{"type": "devices", "id": d["id"]} for d in devs]}
               print(f"Provisioned Ad-Hoc profile for {len(devs)} registered device(s).")
 
-          cr = requests.post(
+          cr = sess.post(
               base + "/profiles",
               headers=hdrs,
               json={"data": {"type": "profiles", "attributes": {"name": prof_name, "profileType": prof_type}, "relationships": rels}},

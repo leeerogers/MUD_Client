@@ -154,6 +154,20 @@ struct TasksTabView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 9) {
                         if mode == 0 {
+                            let claimableCount = store.tasks.filter { $0.state == 2 }.count
+                            if claimableCount >= 2 {
+                                HStack {
+                                    Text("有 \(claimableCount) 项历练可领取赏赐")
+                                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                                        .foregroundStyle(WuxiaTheme.jadeGreen)
+                                    Spacer()
+                                    WuxiaActionChip("一键全领", systemImage: "checkmark.circle.fill", style: .primary) {
+                                        store.sendCommand("task all fin")
+                                    }
+                                }
+                                .padding(.horizontal, 4)
+                            }
+
                             if store.tasks.isEmpty {
                                 Text("暂无历练记录，正在向衙门与师门打听…")
                                     .font(WuxiaTheme.captionFont)
@@ -203,8 +217,14 @@ struct TasksTabView: View {
                                                     .foregroundStyle(WuxiaTheme.secondaryInk)
                                             }
                                             Spacer()
-                                            WuxiaActionChip(ev.buttonLabel.isEmpty ? "参与" : ev.buttonLabel, style: .gold) {
-                                                store.sendCommand("events \(ev.id)")
+                                            if !ev.buttonLabel.isEmpty {
+                                                WuxiaActionChip(ev.buttonLabel, style: .gold) {
+                                                    store.sendCommand("events \(ev.id)")
+                                                }
+                                            } else {
+                                                Text("进行中")
+                                                    .font(WuxiaTheme.captionFont.weight(.bold))
+                                                    .foregroundStyle(WuxiaTheme.jadeGreen)
                                             }
                                         }
                                     }
@@ -216,6 +236,14 @@ struct TasksTabView: View {
                 }
         }
         .background(WuxiaTheme.canvasBackground)
+        .onAppear {
+            if store.tasks.isEmpty {
+                store.sendCommand("tasks", fromAutomation: true)
+            }
+            if store.events.isEmpty {
+                store.sendCommand("events", fromAutomation: true)
+            }
+        }
     }
 }
 

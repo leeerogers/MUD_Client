@@ -1068,21 +1068,57 @@ public final class MudGameStore {
         case "master":
             handleSkillsDialog(data, isMasterMode: true)
         case "tasks":
-            tasks = (data["items"].array ?? []).compactMap { item in
-                let id = item["id"].stringValue
-                guard !id.isEmpty else { return nil }
-                let rawTitle = item["title"].stringValue
-                return MudTaskEntry(
-                    id: id,
-                    rawTitle: rawTitle,
-                    plainTitle: MudRichText.stripAllTags(rawTitle),
-                    rawDesc: item["desc"].stringValue,
-                    state: item["state"].int ?? 1
-                )
+            if let itemId = data["id"].string, !itemId.isEmpty {
+                let newState = data["state"].intValue
+                if newState > 0 {
+                    let existing = tasks.first(where: { $0.id == itemId })
+                    let rawTitle = data["title"].string ?? existing?.rawTitle ?? ""
+                    let rawDesc = data["desc"].string ?? existing?.rawDesc ?? ""
+                    let updated = MudTaskEntry(
+                        id: itemId,
+                        rawTitle: rawTitle,
+                        plainTitle: MudRichText.stripAllTags(rawTitle),
+                        rawDesc: rawDesc,
+                        state: newState
+                    )
+                    if let idx = tasks.firstIndex(where: { $0.id == itemId }) {
+                        tasks[idx] = updated
+                    } else {
+                        tasks.append(updated)
+                    }
+                } else {
+                    tasks.removeAll { $0.id == itemId }
+                }
+                // 领奖后可能解锁或推进其他关联任务，静默拉取一次全量快照保持列表完整
+                sendCommand("tasks", fromAutomation: true)
+            } else if let arr = data["items"].array {
+                tasks = arr.compactMap { item in
+                    let id = item["id"].stringValue
+                    guard !id.isEmpty else { return nil }
+                    let rawTitle = item["title"].stringValue
+                    return MudTaskEntry(
+                        id: id,
+                        rawTitle: rawTitle,
+                        plainTitle: MudRichText.stripAllTags(rawTitle),
+                        rawDesc: item["desc"].stringValue,
+                        state: item["state"].int ?? 1
+                    )
+                }
             }
         case "events":
-            if data["finish"].boolValue {
+            if data["close"].boolValue {
+                sendCommand("events", fromAutomation: true)
+                return
+            }
+            if data["add"].intValue != 0 || data["update"].intValue != 0 {
                 hasUnreadEventBadge = true
+                if selectedTab == .tasks {
+                    sendCommand("events", fromAutomation: true)
+                }
+            } else if data["finish"].intValue != 0 || data["finish"].boolValue {
+                if selectedTab == .tasks {
+                    sendCommand("events", fromAutomation: true)
+                }
             }
             if let arr = data["items"].array {
                 hasUnreadEventBadge = false
@@ -1094,7 +1130,7 @@ public final class MudGameStore {
                         rawDesc: cols[2].stringValue,
                         grade: cols.count > 3 ? cols[3].intValue : 0,
                         endTimeMs: cols.count > 4 ? cols[4].intValue : 0,
-                        buttonLabel: cols.count > 5 ? cols[5].stringValue : "领取"
+                        buttonLabel: cols.count > 5 ? cols[5].stringValue : ""
                     )
                 }
             }
