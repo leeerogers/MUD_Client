@@ -13,23 +13,44 @@ public struct MudInlineCommand: Identifiable, Hashable, Sendable {
     }
 }
 
+/// 战斗日志语义高亮分级（在解析阶段一次性提取，滚动渲染 0 开销）
+public struct MudCombatHighlight: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable {
+        case criticalDamage(amount: Int, incoming: Bool)
+        case specialDamage(label: String, amount: Int, incoming: Bool)
+        case normalDamage(amount: Int, incoming: Bool)
+        case dodgeOrParry(label: String)
+        case defeatOrReward
+        case statusParenthesis
+    }
+
+    public let kind: Kind
+
+    public init(kind: Kind) {
+        self.kind = kind
+    }
+}
+
 /// 解析后的单条富文本结构
 public struct MudParsedRichText: Sendable {
     public let attributed: AttributedString
     public let plainText: String
     public let inlineCommands: [MudInlineCommand]
     public let dividerTitle: String?
+    public let combatHighlight: MudCombatHighlight?
 
     public init(
         attributed: AttributedString,
         plainText: String,
         inlineCommands: [MudInlineCommand],
-        dividerTitle: String? = nil
+        dividerTitle: String? = nil,
+        combatHighlight: MudCombatHighlight? = nil
     ) {
         self.attributed = attributed
         self.plainText = plainText
         self.inlineCommands = inlineCommands
         self.dividerTitle = dividerTitle
+        self.combatHighlight = combatHighlight
     }
 }
 
@@ -175,10 +196,13 @@ public enum MudRichText {
             flushActiveCommandIfNeeded(closingFrame: top)
         }
 
+        let highlight = detectAndEmphasizeCombat(plainText: plainOut, attributed: &result)
+
         return MudParsedRichText(
             attributed: result,
             plainText: plainOut,
-            inlineCommands: commands
+            inlineCommands: commands,
+            combatHighlight: highlight
         )
     }
 
@@ -394,6 +418,143 @@ public enum MudRichText {
             return start <= end ? String(trimmed[start..<end]) : ""
         }
         return String(trimmed.dropFirst(6))
+    }
+
+    private static let combatDamageRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"(?:造成|附加|追加|承受了?|反弹了?|返还了?|受到)\s*(\d+)\s*点(暴击|真实|内力|灼烧|反震|毒|额外)?伤害"#
+    )
+
+    private static let incomingVictimRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"对你造成|划破你的皮肉|在你(?:的)?(?:左|右|小腹|胸前|后背|头部|颈部|后心)|刺入了?你(?:的)?|刺进你的|只听见你一声惨|你的.{1,3}登时肿|你闷哼了一声|你退了两步|打得你连退|你「哇」地一声|你像一捆稻草|把你打得|你痛哼一声|你脸色一下变得惨白|你全身气血倒流|你一声惨叫|伤害给(?:了)?你|^你被.*承受了"#
+    )
+
+    private static let skillBracketRegex: NSRegularExpression? = try? NSRegularExpression(
+        pattern: #"「[^」]{2,10}」"#
+    )
+
+    private static func detectAndEmphasizeCombat(
+        plainText: String,
+        attributed: inout AttributedString
+    ) -> MudCombatHighlight? {
+        let trimmed = plainText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+
+        // 1. 战斗气血状态括号行：`(张大牛看起来可能有些累了。)`
+        if (trimmed.hasPrefix("(") && trimmed.hasSuffix(")")) || (trimmed.hasPrefix("（") && trimmed.hasSuffix("）")) {
+            return MudCombatHighlight(kind: .statusParenthesis)
+        }
+
+        // 排除武功说明文案，防止查看技能描述时误标战斗伤害胶囊
+        if trimmed.contains("对敌人") || trimmed.contains("使敌人") || trimmed.contains("冷却时间") {
+            return nil
+        }
+
+        // 2. 伤害数值检测与内联字重/字号强化
+        let nsRange = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
+        if let regex = combatDamageRegex,
+           let match = regex.firstMatch(in: trimmed, range: nsRange),
+           match.numberOfRanges >= 2,
+           let fullStrRange = Range(match.range(at: 0), in: trimmed),
+           let numStrRange = Range(match.range(at: 1), in: trimmed),
+           let amount = Int(trimmed[numStrRange]),
+           amount > 0 {
+            let kindToken: String
+            if match.numberOfRanges >= 3, let kRange = Range(match.range(at: 2), in: trimmed) {
+                kindToken = String(trimmed[kRange])
+            } else {
+                kindToken = ""
+            }
+
+            let isIncoming: Bool
+            if let vRegex = incomingVictimRegex {
+                isIncoming = vRegex.firstMatch(in: trimmed, range: nsRange) != nil
+            } else {
+                isIncoming = false
+            }
+
+            let isCrit = kindToken == "暴击" || trimmed.contains("暴击！")
+            let fullPhrase = String(trimmed[fullStrRange])
+            let numToken = String(trimmed[numStrRange])
+
+            // 强化整段「造成 XXX 点伤害」与其中数字的字重及色彩对比
+            if let phraseAttrRange = attributed.range(of: fullPhrase) {
+                if isCrit || isIncoming {
+                    attributed[phraseAttrRange].foregroundColor = WuxiaTheme.mudColor("HIR")
+                    attributed[phraseAttrRange].font = .system(size: isCrit ? 14.5 : 14.0, weight: .bold)
+                } else if !kindToken.isEmpty {
+                    attributed[phraseAttrRange].foregroundColor = WuxiaTheme.mudColor("HIO")
+                    attributed[phraseAttrRange].font = .system(size: 14.0, weight: .bold)
+                } else {
+                    attributed[phraseAttrRange].foregroundColor = WuxiaTheme.mudColor("HIY")
+                    attributed[phraseAttrRange].font = .system(size: 14.0, weight: .semibold)
+                }
+
+                // 在该短语范围内进一步放大伤害数字本身
+                if let numSubRange = attributed[phraseAttrRange].range(of: numToken) {
+                    attributed[numSubRange].font = .system(
+                        size: isCrit ? 16.0 : 15.0,
+                        weight: .heavy,
+                        design: .rounded
+                    )
+                    attributed[numSubRange].foregroundColor = (isCrit || isIncoming)
+                        ? WuxiaTheme.mudColor("HIR")
+                        : WuxiaTheme.mudColor("HIO")
+                }
+            }
+
+            if isCrit {
+                return MudCombatHighlight(kind: .criticalDamage(amount: amount, incoming: isIncoming))
+            } else if !kindToken.isEmpty {
+                let shortLabel: String
+                switch kindToken {
+                case "真实": shortLabel = "真伤"
+                case "内力": shortLabel = "内伤"
+                case "灼烧": shortLabel = "灼烧"
+                case "反震": shortLabel = "反震"
+                case "毒": shortLabel = "毒伤"
+                default: shortLabel = kindToken
+                }
+                return MudCombatHighlight(kind: .specialDamage(label: shortLabel, amount: amount, incoming: isIncoming))
+            } else if trimmed.contains("反弹") || trimmed.contains("返还") {
+                return MudCombatHighlight(kind: .specialDamage(label: "反震", amount: amount, incoming: isIncoming))
+            } else {
+                return MudCombatHighlight(kind: .normalDamage(amount: amount, incoming: isIncoming))
+            }
+        }
+
+        // 3. 招式名称 `「...」` 轻微提亮加粗，增强出招辨识度
+        if let brRegex = skillBracketRegex {
+            for m in brRegex.matches(in: trimmed, range: nsRange) {
+                if let r = Range(m.range, in: trimmed) {
+                    let token = String(trimmed[r])
+                    if let attrR = attributed.range(of: token) {
+                        attributed[attrR].font = .system(size: 13.5, weight: .semibold)
+                    }
+                }
+            }
+        }
+
+        // 4. 击毙敌人或经验潜能收益结算
+        if trimmed.hasSuffix("死了。")
+            || trimmed.contains("扑在地上挣扎了几下，腿一伸，口中喷出几口鲜血，死了")
+            || (trimmed.hasPrefix("你获得了") && (trimmed.contains("点经验") || trimmed.contains("点潜能"))) {
+            return MudCombatHighlight(kind: .defeatOrReward)
+        }
+
+        // 5. 轻功闪避 / 兵刃招架格挡结果行
+        if trimmed.contains("结果没有造成任何伤害") {
+            return MudCombatHighlight(kind: .dodgeOrParry(label: "无伤"))
+        }
+        if (trimmed.hasPrefix("但是") || trimmed.hasPrefix("可是") || trimmed.hasPrefix("只见") || trimmed.hasPrefix("不料") || trimmed.hasPrefix("却被"))
+            && (trimmed.contains("躲开") || trimmed.contains("闪开") || trimmed.contains("避开") || trimmed.contains("躲过") || trimmed.contains("扑了个空") || trimmed.contains("闪在一旁")) {
+            return MudCombatHighlight(kind: .dodgeOrParry(label: "闪避"))
+        }
+        if (trimmed.hasPrefix("但是") || trimmed.hasPrefix("可是") || trimmed.hasPrefix("结果被") || trimmed.hasPrefix("却被"))
+            && (trimmed.contains("架开") || trimmed.contains("格开") || trimmed.contains("挡开") || trimmed.contains("卸开") || trimmed.contains("招架")) {
+            return MudCombatHighlight(kind: .dodgeOrParry(label: "招架"))
+        }
+
+        return nil
     }
 
     private static func decodeHTMLEntities(_ text: String) -> String {

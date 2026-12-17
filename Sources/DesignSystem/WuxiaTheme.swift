@@ -129,40 +129,68 @@ public enum WuxiaTheme {
             switch tag {
             case "NOR", "GRE":
                 return dark
-                    ? UIColor(red: 0.88, green: 0.86, blue: 0.82, alpha: 1.0)
-                    : UIColor(red: 0.14, green: 0.13, blue: 0.11, alpha: 1.0)
-            case "HIG", "GRN":
+                    ? UIColor(red: 0.84, green: 0.82, blue: 0.78, alpha: 1.0)
+                    : UIColor(red: 0.18, green: 0.16, blue: 0.14, alpha: 1.0)
+            case "HIG":
                 return dark
-                    ? UIColor(red: 0.30, green: 0.88, blue: 0.52, alpha: 1.0)
-                    : UIColor(red: 0.07, green: 0.45, blue: 0.24, alpha: 1.0)
-            case "HIC", "CYN":
+                    ? UIColor(red: 0.28, green: 0.91, blue: 0.54, alpha: 1.0)
+                    : UIColor(red: 0.06, green: 0.46, blue: 0.24, alpha: 1.0)
+            case "GRN":
                 return dark
-                    ? UIColor(red: 0.33, green: 0.83, blue: 0.94, alpha: 1.0)
-                    : UIColor(red: 0.04, green: 0.42, blue: 0.56, alpha: 1.0)
-            case "HIY", "YEL", "HIJ", "YELLOW":
+                    ? UIColor(red: 0.36, green: 0.69, blue: 0.48, alpha: 1.0)
+                    : UIColor(red: 0.14, green: 0.42, blue: 0.25, alpha: 1.0)
+            case "HIC":
                 return dark
-                    ? UIColor(red: 0.96, green: 0.79, blue: 0.33, alpha: 1.0)
-                    : UIColor(red: 0.55, green: 0.36, blue: 0.02, alpha: 1.0)
-            case "HIZ", "MAG", "HIM":
+                    ? UIColor(red: 0.32, green: 0.87, blue: 0.98, alpha: 1.0)
+                    : UIColor(red: 0.03, green: 0.44, blue: 0.58, alpha: 1.0)
+            case "CYN":
                 return dark
-                    ? UIColor(red: 0.82, green: 0.54, blue: 0.98, alpha: 1.0)
-                    : UIColor(red: 0.47, green: 0.16, blue: 0.66, alpha: 1.0)
+                    ? UIColor(red: 0.45, green: 0.68, blue: 0.74, alpha: 1.0)
+                    : UIColor(red: 0.16, green: 0.40, blue: 0.47, alpha: 1.0)
+            case "HIY", "HIJ", "YELLOW":
+                return dark
+                    ? UIColor(red: 0.98, green: 0.82, blue: 0.32, alpha: 1.0)
+                    : UIColor(red: 0.56, green: 0.36, blue: 0.02, alpha: 1.0)
+            case "YEL":
+                return dark
+                    ? UIColor(red: 0.76, green: 0.65, blue: 0.38, alpha: 1.0)
+                    : UIColor(red: 0.48, green: 0.35, blue: 0.10, alpha: 1.0)
+            case "HIZ", "HIM":
+                return dark
+                    ? UIColor(red: 0.86, green: 0.55, blue: 1.00, alpha: 1.0)
+                    : UIColor(red: 0.48, green: 0.15, blue: 0.68, alpha: 1.0)
+            case "MAG":
+                return dark
+                    ? UIColor(red: 0.68, green: 0.48, blue: 0.78, alpha: 1.0)
+                    : UIColor(red: 0.42, green: 0.22, blue: 0.54, alpha: 1.0)
             case "HIO", "ORA":
                 return dark
-                    ? UIColor(red: 0.98, green: 0.60, blue: 0.25, alpha: 1.0)
-                    : UIColor(red: 0.68, green: 0.29, blue: 0.03, alpha: 1.0)
-            case "ORD", "HIR", "RED":
+                    ? UIColor(red: 1.00, green: 0.62, blue: 0.24, alpha: 1.0)
+                    : UIColor(red: 0.72, green: 0.29, blue: 0.02, alpha: 1.0)
+            case "ORD", "HIR":
                 return dark
-                    ? UIColor(red: 0.97, green: 0.38, blue: 0.36, alpha: 1.0)
-                    : UIColor(red: 0.72, green: 0.13, blue: 0.13, alpha: 1.0)
-            case "HIB", "BLU":
+                    ? UIColor(red: 1.00, green: 0.36, blue: 0.34, alpha: 1.0)
+                    : UIColor(red: 0.76, green: 0.11, blue: 0.11, alpha: 1.0)
+            case "RED":
                 return dark
-                    ? UIColor(red: 0.42, green: 0.67, blue: 1.00, alpha: 1.0)
-                    : UIColor(red: 0.10, green: 0.34, blue: 0.68, alpha: 1.0)
-            case "HIW", "WHT":
+                    ? UIColor(red: 0.76, green: 0.43, blue: 0.41, alpha: 1.0)
+                    : UIColor(red: 0.56, green: 0.22, blue: 0.20, alpha: 1.0)
+            case "HIB":
                 return dark
-                    ? UIColor(red: 0.97, green: 0.97, blue: 0.96, alpha: 1.0)
-                    : UIColor(red: 0.20, green: 0.18, blue: 0.16, alpha: 1.0)
+                    ? UIColor(red: 0.42, green: 0.69, blue: 1.00, alpha: 1.0)
+                    : UIColor(red: 0.09, green: 0.35, blue: 0.70, alpha: 1.0)
+            case "BLU":
+                return dark
+                    ? UIColor(red: 0.44, green: 0.58, blue: 0.80, alpha: 1.0)
+                    : UIColor(red: 0.18, green: 0.33, blue: 0.56, alpha: 1.0)
+            case "HIW":
+                return dark
+                    ? UIColor(red: 0.98, green: 0.98, blue: 0.97, alpha: 1.0)
+                    : UIColor(red: 0.12, green: 0.11, blue: 0.10, alpha: 1.0)
+            case "WHT":
+                return dark
+                    ? UIColor(red: 0.78, green: 0.77, blue: 0.74, alpha: 1.0)
+                    : UIColor(red: 0.28, green: 0.26, blue: 0.23, alpha: 1.0)
             case "HIK", "BLK", "MEM":
                 return dark
                     ? UIColor(red: 0.60, green: 0.58, blue: 0.54, alpha: 1.0)

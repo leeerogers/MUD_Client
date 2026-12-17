@@ -1263,23 +1263,48 @@ private struct EquatableMudLogRow: View, Equatable {
             }
             .padding(.vertical, 3)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(line.parsed.attributed)
-                        .font(WuxiaTheme.logBodyFont)
-                        .lineSpacing(2)
-                        .textSelection(.enabled)
+            let hl = line.parsed.combatHighlight
+            let isStatusRow = (hl?.kind == .statusParenthesis)
 
-                    if line.repeatCount > 1 {
-                        Text("×\(line.repeatCount)")
-                            .font(.system(.caption2, design: .monospaced, weight: .bold))
-                            .foregroundStyle(WuxiaTheme.bronzeGold)
-                            .padding(.horizontal, 6)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: 6) {
+                    if let accent = rowAccentColor(for: hl) {
+                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                            .fill(accent)
+                            .frame(width: isHeavyHighlight(hl) ? 3.0 : 2.5)
                             .padding(.vertical, 1)
-                            .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                    }
+
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(line.parsed.attributed)
+                            .font(isStatusRow ? .system(size: 12.0) : WuxiaTheme.logBodyFont)
+                            .lineSpacing(isStatusRow ? 1 : 2)
+                            .opacity(isStatusRow ? 0.80 : 1.0)
+                            .textSelection(.enabled)
+
+                        if line.repeatCount > 1 {
+                            Text("×\(line.repeatCount)")
+                                .font(.system(.caption2, design: .monospaced, weight: .bold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 1)
+                                .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if let hl {
+                        trailingCombatBadge(for: hl)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, rowAccentColor(for: hl) != nil ? 7 : 0)
+                .padding(.vertical, rowAccentColor(for: hl) != nil ? 3.5 : 0)
+                .background {
+                    if let bg = rowBackgroundTint(for: hl) {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(bg)
+                    }
+                }
 
                 if !line.parsed.inlineCommands.isEmpty || !line.attachedCommands.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -1299,6 +1324,117 @@ private struct EquatableMudLogRow: View, Equatable {
                     .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    private func isHeavyHighlight(_ hl: MudCombatHighlight?) -> Bool {
+        guard let hl else { return false }
+        switch hl.kind {
+        case .criticalDamage, .specialDamage:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func rowAccentColor(for hl: MudCombatHighlight?) -> Color? {
+        guard let hl else { return nil }
+        switch hl.kind {
+        case .criticalDamage:
+            return WuxiaTheme.cinnabarRed
+        case let .specialDamage(_, _, incoming):
+            return incoming ? WuxiaTheme.cinnabarRed : WuxiaTheme.mudColor("HIO")
+        case let .normalDamage(_, incoming):
+            return incoming ? WuxiaTheme.cinnabarRed.opacity(0.9) : WuxiaTheme.bronzeGold
+        case .defeatOrReward:
+            return WuxiaTheme.jadeGreen
+        case .dodgeOrParry, .statusParenthesis:
+            return nil
+        }
+    }
+
+    private func rowBackgroundTint(for hl: MudCombatHighlight?) -> Color? {
+        guard let hl else { return nil }
+        switch hl.kind {
+        case .criticalDamage:
+            return WuxiaTheme.cinnabarRed.opacity(0.12)
+        case let .specialDamage(_, _, incoming):
+            return incoming ? WuxiaTheme.cinnabarRed.opacity(0.11) : WuxiaTheme.mudColor("HIO").opacity(0.09)
+        case let .normalDamage(_, incoming):
+            return incoming ? WuxiaTheme.cinnabarRed.opacity(0.09) : WuxiaTheme.bronzeGold.opacity(0.06)
+        case .defeatOrReward:
+            return WuxiaTheme.jadeGreen.opacity(0.08)
+        case .dodgeOrParry, .statusParenthesis:
+            return nil
+        }
+    }
+
+    @ViewBuilder
+    private func trailingCombatBadge(for hl: MudCombatHighlight) -> some View {
+        switch hl.kind {
+        case let .criticalDamage(amount, incoming):
+            Text("\(incoming ? "受暴" : "暴击") -\(amount)")
+                .font(.system(size: 11.5, weight: .heavy, design: .monospaced))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.75), lineWidth: 0.9)
+                )
+
+        case let .specialDamage(label, amount, incoming):
+            let tint = incoming ? WuxiaTheme.cinnabarRed : WuxiaTheme.mudColor("HIO")
+            Text("\(incoming ? "受\(label)" : label) -\(amount)")
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(incoming ? .white : tint)
+                .padding(.horizontal, 6.5)
+                .padding(.vertical, 1.5)
+                .background(
+                    incoming ? WuxiaTheme.cinnabarRed : tint.opacity(0.16),
+                    in: Capsule()
+                )
+                .overlay(
+                    Capsule()
+                        .strokeBorder(tint.opacity(0.65), lineWidth: 0.8)
+                )
+
+        case let .normalDamage(amount, incoming):
+            if incoming {
+                Text("受创 -\(amount)")
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 1.5)
+                    .background(WuxiaTheme.cinnabarRed.opacity(0.15), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.55), lineWidth: 0.8)
+                    )
+            } else {
+                Text("-\(amount)")
+                    .font(.system(size: 11.5, weight: .bold, design: .monospaced))
+                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                    .padding(.horizontal, 6.5)
+                    .padding(.vertical, 1.5)
+                    .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.8)
+                    )
+            }
+
+        case let .dodgeOrParry(label):
+            Text(label)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(WuxiaTheme.qiAzure.opacity(0.9))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(WuxiaTheme.qiAzure.opacity(0.11), in: Capsule())
+
+        case .defeatOrReward, .statusParenthesis:
+            EmptyView()
         }
     }
 }
