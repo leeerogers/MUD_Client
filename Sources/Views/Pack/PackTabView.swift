@@ -13,6 +13,7 @@ struct PackTabView: View {
     @State private var bagFilterType: Int = -1
     @State private var selectedItemForSheet: MudPackItem?
     @State private var customForgeTarget: MudPackItem?
+    @State private var isShowingShibingSheet: Bool = false
     @State private var quickDropTarget: (item: MudPackItem, count: Int)?
 
     private var filteredBagItems: [MudPackItem] {
@@ -45,6 +46,11 @@ struct PackTabView: View {
         }
         .sheet(item: $customForgeTarget) { item in
             CustomForgeSheet(store: store, item: item)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $isShowingShibingSheet) {
+            ShibingSoulSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -87,9 +93,18 @@ struct PackTabView: View {
             .fixedSize(horizontal: false, vertical: true)
 
             HStack {
-                Text("点击物品可端详属性、批量服用或精炼镶嵌")
-                    .font(.caption2)
-                    .foregroundStyle(WuxiaTheme.mutedInk)
+                Button {
+                    WuxiaHaptics.lightTap()
+                    isShowingShibingSheet = true
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: "sparkles")
+                        Text("本命十兵")
+                    }
+                    .font(WuxiaTheme.captionFont.weight(.bold))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                }
+
                 Spacer()
                 Button("一键入库") {
                     store.sendCommand("store all")

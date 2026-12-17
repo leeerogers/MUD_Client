@@ -10,12 +10,14 @@ struct CustomForgeSheet: View {
         case xilian = 0
         case ronglian = 1
         case rename = 2
+        case shibing = 3
 
         var title: String {
             switch self {
-            case .xilian: return "词条洗练"
-            case .ronglian: return "升阳与神材"
-            case .rename: return "神兵题名"
+            case .xilian: return "洗练"
+            case .ronglian: return "升阳神材"
+            case .rename: return "题名"
+            case .shibing: return "本命十兵"
             }
         }
     }
@@ -59,6 +61,15 @@ struct CustomForgeSheet: View {
                         liveForgeInteractivePanel
                     case .rename:
                         renamePanel
+                    case .shibing:
+                        ShibingSoulPanelView(
+                            store: store,
+                            preferredWeaponId: item.id,
+                            onNavigateToJianghu: {
+                                dismiss()
+                                store.selectedTab = .jianghu
+                            }
+                        )
                     }
                 }
                 .padding(16)
@@ -90,6 +101,8 @@ struct CustomForgeSheet: View {
             store.sendCommand("ronglian \(item.id)")
         case .rename:
             break
+        case .shibing:
+            store.sendCommand("shibing select \(item.id)", fromAutomation: true)
         }
     }
 

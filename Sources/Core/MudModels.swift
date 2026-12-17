@@ -790,3 +790,163 @@ public struct MudMeridianState: Equatable, Sendable {
 
     public init() {}
 }
+
+// MARK: - 本命十兵体系模型 (`dialog: "shibing"`)
+
+public struct MudShibingLingcuiCounts: Equatable, Sendable {
+    public var hunyuan: Int = 0
+    public var gold: Int = 0
+    public var wood: Int = 0
+    public var water: Int = 0
+    public var fire: Int = 0
+    public var earth: Int = 0
+    public var yuanjing: Int = 0
+
+    public var canCombineFiveElements: Bool {
+        gold >= 1 && wood >= 1 && water >= 1 && fire >= 1 && earth >= 1
+    }
+
+    public init() {}
+}
+
+public struct MudShibingVaultInfo: Equatable, Sendable {
+    public let mode: String
+    public let roomPath: String
+    public let roomName: String
+    public let weaponTitle: String
+    public let weaponColorName: String
+    public let rankLabel: String
+    public let elemLabel: String
+}
+
+public struct MudShibingWeaponEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let colorName: String
+    public let worn: Bool
+    public let bound: Bool
+    public let otherOwner: String
+    public let lv: Int
+    public let exp: Int
+    public let nextExp: Int
+    public let kills: Int
+    public let san: Bool
+    public let rank: Int
+    public let elem: String
+    public let elemName: String
+    public let effectDesc: String
+    public let soulPct: Int
+    public let auraTag: String
+    public let auraDesc: String
+}
+
+public struct MudShibingState: Equatable, Sendable {
+    public var hasLoaded: Bool = false
+    public var inZhujianlu: Bool = false
+    public var realmLevel: Int = 0
+    public var maxMp: Int = 0
+    public var mp: Int = 0
+    public var selectedId: String = ""
+    public var lingcui = MudShibingLingcuiCounts()
+    public var vault: MudShibingVaultInfo? = nil
+    public var weapons: [MudShibingWeaponEntry] = []
+
+    public init() {}
+}
+
+// MARK: - 闭关创武阁模型 (`dialog: "zichuang"`)
+
+public struct MudZichuangQualSkill: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let colorName: String
+    public let grade: Int
+    public let level: Int
+}
+
+public struct MudZichuangSlotInfo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let weaponNoun: String
+    public let existingSkillId: String?
+    public let canCreateG5: Bool
+    public let canCreateG6: Bool
+    public let qualifiedCount: Int
+    public let g6Count500: Int
+    public let g5PlusCount800: Int
+    public let qualifiedSkills: [MudZichuangQualSkill]
+}
+
+public struct MudZichuangStyleInfo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let summary: String
+}
+
+public struct MudZichuangPfmModelInfo: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let distime: Int
+    public let mp: Int
+    public let summary: String
+}
+
+public struct MudZichuangPfmSpec: Equatable, Sendable {
+    public let name: String
+    public let model: String
+    public let castMsg: String
+}
+
+public struct MudZichuangPresetPack: Equatable, Sendable {
+    public let desc: String
+    public let actions: [String]
+    public let pfm: [String: MudZichuangPfmSpec]
+}
+
+public struct MudZichuangCreatedSkill: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let colorName: String
+    public let slot: String
+    public let slotName: String
+    public let grade: Int
+    public let style: String
+    public let styleName: String
+    public let customDesc: String
+    public let actions: [String]
+    public let learned: Bool
+    public let level: Int
+    public let canUpgradeG6: Bool
+    public let pfm1: MudZichuangPfmSpec?
+    public let pfm2: MudZichuangPfmSpec?
+}
+
+public struct MudZichuangCosts: Equatable, Sendable {
+    public var g5Pot: Int = 2_000_000
+    public var g5Yj: Int = 50
+    public var g6Pot: Int = 5_000_000
+    public var g6Yj: Int = 150
+    public var upgradePot: Int = 3_000_000
+    public var upgradeYj: Int = 100
+    public var pfmPot: Int = 500_000
+    public var editPot: Int = 100_000
+
+    public init() {}
+}
+
+public struct MudZichuangState: Equatable, Sendable {
+    public var hasLoaded: Bool = false
+    public var realm: Int = 0
+    public var realmOk: Bool = false
+    public var maxCount: Int = 3
+    public var pot: Int = 0
+    public var yuanjing: Int = 0
+    public var costs = MudZichuangCosts()
+    public var slots: [MudZichuangSlotInfo] = []
+    public var styles: [MudZichuangStyleInfo] = []
+    public var pfmModels: [MudZichuangPfmModelInfo] = []
+    public var created: [MudZichuangCreatedSkill] = []
+    public var presets: [String: MudZichuangPresetPack] = [:]
+
+    public init() {}
+}

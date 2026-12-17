@@ -156,6 +156,13 @@ struct TasksTabView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
+                .onChange(of: mode) { _, newMode in
+                    if newMode == 1 {
+                        store.sendCommand("events", fromAutomation: true)
+                    } else {
+                        store.sendCommand("tasks", fromAutomation: true)
+                    }
+                }
 
                 Divider()
 
@@ -293,6 +300,24 @@ struct TasksTabView: View {
                                 }
                             }
                         } else {
+                            WuxiaCard(padding: 11) {
+                                HStack(alignment: .center, spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text("六大名胜 · 天地奇遇谱")
+                                            .font(WuxiaTheme.subheadlineFont.weight(.bold))
+                                            .foregroundStyle(WuxiaTheme.primaryInk)
+                                        Text("逢双数整点前后于峨眉金顶、思过崖、太子岩、青草坪、汉水江边、华山绝顶轮转降临，亲临观景可得铜人、十兵五行灵粹或顿悟奇遇绝学。")
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    }
+                                    Spacer()
+                                    WuxiaActionChip("奇遇名胜谱", systemImage: "sparkles", style: .secondary) {
+                                        store.sendCommand("qiyu")
+                                        store.selectedTab = .jianghu
+                                    }
+                                }
+                            }
+
                             if store.events.isEmpty {
                                 Text("当前暂无开启中的盛事活动")
                                     .font(WuxiaTheme.captionFont)
@@ -331,12 +356,8 @@ struct TasksTabView: View {
         }
         .background(WuxiaTheme.canvasBackground)
         .onAppear {
-            if store.tasks.isEmpty {
-                store.sendCommand("tasks", fromAutomation: true)
-            }
-            if store.events.isEmpty {
-                store.sendCommand("events", fromAutomation: true)
-            }
+            store.sendCommand("tasks", fromAutomation: true)
+            store.sendCommand("events", fromAutomation: true)
         }
     }
 }

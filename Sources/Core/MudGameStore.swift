@@ -248,6 +248,8 @@ public final class MudGameStore {
     public var bookshelfItems: [MudBookEntry] = []
     public var inspectedBookDesc: (index: Int, rawDesc: String)?
     public var meridianState = MudMeridianState()
+    public var shibingState = MudShibingState()
+    public var zichuangState = MudZichuangState()
 
     public var masterOrFollowerTitle: String = ""
     public var activeMasterId: String?
@@ -1241,6 +1243,10 @@ public final class MudGameStore {
             handleSkillsDialog(data, isMasterMode: true)
         case "jingmai":
             handleMeridianDialog(data)
+        case "shibing":
+            handleShibingDialog(data)
+        case "zichuang":
+            handleZichuangDialog(data)
         case "tasks":
             if let itemId = data["id"].string, !itemId.isEmpty {
                 let newState = data["state"].intValue
@@ -2090,6 +2096,216 @@ public final class MudGameStore {
         }
         if data["mp"].int != nil {
             myScore.mp = next.mp
+        }
+    }
+
+    public func sendZichuangPayload(_ subcommand: String, payload: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(payload),
+              let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+            return
+        }
+        let b64 = jsonData.base64EncodedString()
+        sendCommand("zichuang \(subcommand) b64:\(b64)")
+    }
+
+    private func handleShibingDialog(_ data: MudJSONValue) {
+        var next = MudShibingState()
+        next.hasLoaded = true
+        next.inZhujianlu = data["inZhujianlu"].boolValue
+        next.realmLevel = data["realmLevel"].intValue
+        next.maxMp = data["maxMp"].intValue
+        next.mp = data["mp"].intValue
+        next.selectedId = data["selectedId"].stringValue
+
+        let lc = data["lingcui"]
+        next.lingcui.hunyuan = lc["hunyuan"].intValue
+        next.lingcui.gold = lc["gold"].intValue
+        next.lingcui.wood = lc["wood"].intValue
+        next.lingcui.water = lc["water"].intValue
+        next.lingcui.fire = lc["fire"].intValue
+        next.lingcui.earth = lc["earth"].intValue
+        next.lingcui.yuanjing = lc["yuanjing"].intValue
+
+        let v = data["vault"]
+        if !v.isNull, !v["mode"].stringValue.isEmpty {
+            next.vault = MudShibingVaultInfo(
+                mode: v["mode"].stringValue,
+                roomPath: v["roomPath"].stringValue,
+                roomName: v["roomName"].stringValue,
+                weaponTitle: v["weaponTitle"].stringValue,
+                weaponColorName: v["weaponColorName"].stringValue,
+                rankLabel: v["rankLabel"].stringValue,
+                elemLabel: v["elemLabel"].stringValue
+            )
+        }
+
+        if let arr = data["weapons"].array {
+            next.weapons = arr.compactMap { w in
+                let wid = w["id"].stringValue
+                guard !wid.isEmpty else { return nil }
+                return MudShibingWeaponEntry(
+                    id: wid,
+                    name: w["name"].stringValue,
+                    colorName: w["colorName"].stringValue,
+                    worn: w["worn"].boolValue,
+                    bound: w["bound"].boolValue,
+                    otherOwner: w["otherOwner"].stringValue,
+                    lv: w["lv"].intValue,
+                    exp: w["exp"].intValue,
+                    nextExp: w["nextExp"].intValue,
+                    kills: w["kills"].intValue,
+                    san: w["san"].boolValue,
+                    rank: w["rank"].intValue,
+                    elem: w["elem"].stringValue,
+                    elemName: w["elemName"].stringValue,
+                    effectDesc: w["effectDesc"].stringValue,
+                    soulPct: w["soulPct"].intValue,
+                    auraTag: w["auraTag"].stringValue,
+                    auraDesc: w["auraDesc"].stringValue
+                )
+            }
+        }
+
+        shibingState = next
+        if data["maxMp"].int != nil {
+            myScore.maxMp = next.maxMp
+        }
+        if data["mp"].int != nil {
+            myScore.mp = next.mp
+        }
+    }
+
+    private func handleZichuangDialog(_ data: MudJSONValue) {
+        var next = MudZichuangState()
+        next.hasLoaded = true
+        next.realm = data["realm"].intValue
+        next.realmOk = data["realmOk"].boolValue
+        next.maxCount = max(1, data["maxCount"].int ?? 3)
+        next.pot = data["pot"].intValue
+        next.yuanjing = data["yuanjing"].intValue
+
+        let c = data["costs"]
+        if !c.isNull {
+            next.costs.g5Pot = c["g5Pot"].int ?? 2_000_000
+            next.costs.g5Yj = c["g5Yj"].int ?? 50
+            next.costs.g6Pot = c["g6Pot"].int ?? 5_000_000
+            next.costs.g6Yj = c["g6Yj"].int ?? 150
+            next.costs.upgradePot = c["upgradePot"].int ?? 3_000_000
+            next.costs.upgradeYj = c["upgradeYj"].int ?? 100
+            next.costs.pfmPot = c["pfmPot"].int ?? 500_000
+            next.costs.editPot = c["editPot"].int ?? 100_000
+        }
+
+        if let slotArr = data["slots"].array {
+            next.slots = slotArr.compactMap { s in
+                let sid = s["id"].stringValue
+                guard !sid.isEmpty else { return nil }
+                let existId = s["existingSkillId"].string
+                let quals = (s["qualifiedSkills"].array ?? []).compactMap { q -> MudZichuangQualSkill? in
+                    let qid = q["id"].stringValue
+                    guard !qid.isEmpty else { return nil }
+                    return MudZichuangQualSkill(
+                        id: qid,
+                        name: q["name"].stringValue,
+                        colorName: q["colorName"].stringValue,
+                        grade: q["grade"].intValue,
+                        level: q["level"].intValue
+                    )
+                }
+                return MudZichuangSlotInfo(
+                    id: sid,
+                    name: s["name"].stringValue,
+                    weaponNoun: s["weaponNoun"].stringValue,
+                    existingSkillId: (existId?.isEmpty == false) ? existId : nil,
+                    canCreateG5: s["canCreateG5"].boolValue,
+                    canCreateG6: s["canCreateG6"].boolValue,
+                    qualifiedCount: s["qualifiedCount"].intValue,
+                    g6Count500: s["g6Count500"].intValue,
+                    g5PlusCount800: s["g5PlusCount800"].intValue,
+                    qualifiedSkills: quals
+                )
+            }
+        }
+
+        if let styleArr = data["styles"].array {
+            next.styles = styleArr.compactMap { st in
+                let stId = st["id"].stringValue
+                guard !stId.isEmpty else { return nil }
+                return MudZichuangStyleInfo(
+                    id: stId,
+                    name: st["name"].stringValue,
+                    summary: st["summary"].stringValue
+                )
+            }
+        }
+
+        if let pmArr = data["pfmModels"].array {
+            next.pfmModels = pmArr.compactMap { pm in
+                let pmId = pm["id"].stringValue
+                guard !pmId.isEmpty else { return nil }
+                return MudZichuangPfmModelInfo(
+                    id: pmId,
+                    name: pm["name"].stringValue,
+                    distime: pm["distime"].intValue,
+                    mp: pm["mp"].intValue,
+                    summary: pm["summary"].stringValue
+                )
+            }
+        }
+
+        func parsePfmSpec(_ val: MudJSONValue, fallbackModel: String = "lianji") -> MudZichuangPfmSpec? {
+            guard !val.isNull else { return nil }
+            let pname = val["name"].stringValue
+            guard !pname.isEmpty else { return nil }
+            let model = val["model"].string ?? fallbackModel
+            let msg = val["cast_msg"].string ?? val["castMsg"].stringValue
+            return MudZichuangPfmSpec(name: pname, model: model, castMsg: msg)
+        }
+
+        if let crArr = data["created"].array {
+            next.created = crArr.compactMap { cr in
+                let cid = cr["id"].stringValue
+                guard !cid.isEmpty else { return nil }
+                let acts = (cr["actions"].array ?? []).map { $0.stringValue }.filter { !$0.isEmpty }
+                return MudZichuangCreatedSkill(
+                    id: cid,
+                    name: cr["name"].stringValue,
+                    colorName: cr["colorName"].stringValue,
+                    slot: cr["slot"].stringValue,
+                    slotName: cr["slotName"].stringValue,
+                    grade: cr["grade"].int ?? 5,
+                    style: cr["style"].stringValue,
+                    styleName: cr["styleName"].stringValue,
+                    customDesc: cr["customDesc"].stringValue,
+                    actions: acts,
+                    learned: cr["learned"].boolValue,
+                    level: cr["level"].intValue,
+                    canUpgradeG6: cr["canUpgradeG6"].boolValue,
+                    pfm1: parsePfmSpec(cr["pfm1"]),
+                    pfm2: parsePfmSpec(cr["pfm2"])
+                )
+            }
+        }
+
+        if let presetDict = data["presets"].object {
+            for (slotKey, packVal) in presetDict {
+                let desc = packVal["desc"].stringValue
+                let acts = (packVal["actions"].array ?? []).map { $0.stringValue }.filter { !$0.isEmpty }
+                var pfmMap: [String: MudZichuangPfmSpec] = [:]
+                if let pObj = packVal["pfm"].object {
+                    for (mKey, mVal) in pObj {
+                        if let parsed = parsePfmSpec(mVal, fallbackModel: mKey) {
+                            pfmMap[mKey] = parsed
+                        }
+                    }
+                }
+                next.presets[slotKey] = MudZichuangPresetPack(desc: desc, actions: acts, pfm: pfmMap)
+            }
+        }
+
+        zichuangState = next
+        if data["pot"].int != nil {
+            myScore.pot = next.pot
         }
     }
 
@@ -2973,6 +3189,9 @@ public final class MudGameStore {
         shenxingBlockReason = ""
         shenxingNotice = nil
         isShowingShenxingSheet = false
+        meridianState = MudMeridianState()
+        shibingState = MudShibingState()
+        zichuangState = MudZichuangState()
     }
 
     // MARK: - 神行快速移动与特殊地点校验
