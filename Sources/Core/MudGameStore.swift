@@ -2802,9 +2802,6 @@ public final class MudGameStore {
         // 书架秘籍「条件」查询结果直接以顶部轻提示展示，无需关闭书架窗
         if trimmed.hasPrefix("一本武功秘籍，里面记载了") {
             let toast = MudWarnToast(rawContent: trimmed, commands: [])
-            if kind == "quest_next" && isShowingVendorSheet {
-                isShowingVendorSheet = false
-            }
             activeWarnToast = toast
             let toastId = toast.id
             Task { @MainActor [weak self] in
