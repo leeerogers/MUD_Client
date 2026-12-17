@@ -94,14 +94,16 @@ struct CustomForgeSheet: View {
 
     private func triggerPanelRefresh(for tab: ForgeTab) {
         store.forgeConsoleLines.removeAll()
+        store.latestContextCommands.removeAll()
         switch tab {
         case .xilian:
             store.sendCommand("xilian \(item.id)")
         case .ronglian:
             store.sendCommand("ronglian \(item.id)")
         case .rename:
-            break
+            store.sendCommand("ronglian close", fromAutomation: true)
         case .shibing:
+            store.sendCommand("ronglian close", fromAutomation: true)
             store.sendCommand("shibing select \(item.id)", fromAutomation: true)
         }
     }
@@ -136,9 +138,10 @@ struct CustomForgeSheet: View {
                 }
             }
 
-            // 服务端下发的实时交互按钮（如 `xilian lock_0`、`xilian do`、`ronglian ronglian_0`、`ronglian forge_xxx`）
+            // 服务端下发的实时交互按钮（按当前分栏严格隔离 `xilian ` 与 `ronglian ` 指令，杜绝串栏）
+            let expectedPrefix = (activeTab == .xilian) ? "xilian " : "ronglian "
             let relevantCmds = store.latestContextCommands.filter {
-                $0.cmd.hasPrefix("xilian ") || $0.cmd.hasPrefix("ronglian ")
+                $0.cmd.hasPrefix(expectedPrefix)
             }
             if !relevantCmds.isEmpty {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {

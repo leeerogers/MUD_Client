@@ -847,6 +847,8 @@ public struct MudShibingState: Equatable, Sendable {
     public var maxMp: Int = 0
     public var mp: Int = 0
     public var selectedId: String = ""
+    public var notice: String = ""
+    public var noticeError: Bool = false
     public var lingcui = MudShibingLingcuiCounts()
     public var vault: MudShibingVaultInfo? = nil
     public var weapons: [MudShibingWeaponEntry] = []
@@ -899,6 +901,7 @@ public struct MudZichuangPfmSpec: Equatable, Sendable {
 
 public struct MudZichuangPresetPack: Equatable, Sendable {
     public let desc: String
+    public let styleDescs: [String: String]
     public let actions: [String]
     public let pfm: [String: MudZichuangPfmSpec]
 }
@@ -941,6 +944,8 @@ public struct MudZichuangState: Equatable, Sendable {
     public var maxCount: Int = 3
     public var pot: Int = 0
     public var yuanjing: Int = 0
+    public var notice: String = ""
+    public var noticeError: Bool = false
     public var costs = MudZichuangCosts()
     public var slots: [MudZichuangSlotInfo] = []
     public var styles: [MudZichuangStyleInfo] = []

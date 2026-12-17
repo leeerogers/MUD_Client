@@ -49,6 +49,7 @@ struct ShibingSoulPanelView: View {
     var onNavigateToJianghu: (() -> Void)? = nil
 
     @State private var activeWeaponId: String = ""
+    @State private var localHint: String = ""
     @State private var confirmingSanWeapon: MudShibingWeaponEntry? = nil
     @State private var confirmingImbue: (weapon: MudShibingWeaponEntry, elemKey: String, elemTitle: String, isOverwrite: Bool)? = nil
 
@@ -110,9 +111,8 @@ struct ShibingSoulPanelView: View {
     }
 
     private var currentWeapon: MudShibingWeaponEntry? {
-        if let preferredWeaponId,
-           let match = sbState.weapons.first(where: { $0.id == preferredWeaponId }) {
-            return match
+        if let preferredWeaponId, !preferredWeaponId.isEmpty {
+            return sbState.weapons.first(where: { $0.id == preferredWeaponId })
         }
         if !activeWeaponId.isEmpty,
            let match = sbState.weapons.first(where: { $0.id == activeWeaponId }) {
@@ -139,6 +139,21 @@ struct ShibingSoulPanelView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
+            let bannerText = !localHint.isEmpty ? localHint : sbState.notice
+            let bannerIsErr = !localHint.isEmpty ? true : sbState.noticeError
+            if !bannerText.isEmpty {
+                WuxiaCard(padding: 10) {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: bannerIsErr ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                            .foregroundStyle(bannerIsErr ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                        Text(bannerText)
+                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                            .foregroundStyle(bannerIsErr ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                        Spacer()
+                    }
+                }
+            }
+
             if let vault = sbState.vault {
                 vaultResonanceCard(vault)
             }
@@ -154,6 +169,17 @@ struct ShibingSoulPanelView: View {
                             .font(WuxiaTheme.subheadlineFont)
                             .foregroundStyle(WuxiaTheme.secondaryInk)
                         Spacer()
+                    }
+                }
+            } else if let pid = preferredWeaponId, !pid.isEmpty, currentWeapon == nil {
+                WuxiaCard {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("该自制防具/饰品不可孕育本命器魂")
+                            .font(WuxiaTheme.sectionSerifFont)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                        Text("「本命十兵」器魂仅限干将莫邪炉法锻造的自制主手武器（刀/剑/棍/杖/鞭/拳套）与自制暗器；防具与饰品可使用上方「洗练 / 升阳神材 / 题名」工序强固词条。")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
                     }
                 }
             } else if sbState.weapons.isEmpty {
@@ -463,8 +489,17 @@ struct ShibingSoulPanelView: View {
 
     // MARK: - 9 阶圆满：内力圣化
 
+    private func teleportToZhujianlu(weaponId: String) {
+        localHint = ""
+        store.sendCommand("shenxing go yz/zhujianlu")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            store.sendCommand(weaponId.isEmpty ? "shibing" : "shibing select \(weaponId)", fromAutomation: true)
+        }
+    }
+
     private func sanctifyCard(_ w: MudShibingWeaponEntry) -> some View {
-        WuxiaCard {
+        let readyToSan = sbState.inZhujianlu && sbState.realmLevel >= 3 && sbState.maxMp >= 30000
+        return WuxiaCard {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: "flame.circle.fill")
@@ -483,13 +518,26 @@ struct ShibingSoulPanelView: View {
                     .foregroundStyle(WuxiaTheme.secondaryInk)
 
                 HStack(spacing: 10) {
-                    WuxiaActionChip("执行内力圣化 (-2000内力)", systemImage: "bolt.shield.fill", style: .primary) {
-                        confirmingSanWeapon = w
+                    WuxiaActionChip(
+                        "执行内力圣化 (-2000内力)",
+                        systemImage: "bolt.shield.fill",
+                        style: readyToSan ? .primary : .secondary
+                    ) {
+                        if !sbState.inZhujianlu {
+                            localHint = "内力圣化须亲临「扬州城·铸剑庐」，可先点击右侧按钮一键神行前往。"
+                        } else if sbState.realmLevel < 3 {
+                            localHint = "武道境界需至少达到「宗师」方可承受内力圣化。"
+                        } else if sbState.maxMp < 30000 {
+                            localHint = "最大内力需满 30000 点（当前 \(sbState.maxMp)）方可执行内力圣化。"
+                        } else {
+                            localHint = ""
+                            confirmingSanWeapon = w
+                        }
                     }
                     if !sbState.inZhujianlu {
-                        Text("请先前往扬州打铁铺南侧后院铸剑庐")
-                            .font(.caption2)
-                            .foregroundStyle(WuxiaTheme.mutedInk)
+                        WuxiaActionChip("神行赴铸剑庐", systemImage: "paperplane.fill", style: .gold) {
+                            teleportToZhujianlu(weaponId: w.id)
+                        }
                     }
                     Spacer()
                 }
@@ -508,9 +556,15 @@ struct ShibingSoulPanelView: View {
                         .font(WuxiaTheme.sectionSerifFont)
                         .foregroundStyle(WuxiaTheme.primaryInk)
                     Spacer()
-                    Text(sbState.inZhujianlu ? "已就位铸剑庐" : "需在铸剑庐")
-                        .font(.caption2.weight(.bold))
-                        .foregroundStyle(sbState.inZhujianlu ? WuxiaTheme.jadeGreen : WuxiaTheme.cinnabarRed)
+                    if sbState.inZhujianlu {
+                        Text("已就位铸剑庐")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    } else {
+                        WuxiaActionChip("神行赴铸剑庐", systemImage: "paperplane.fill", style: .gold) {
+                            teleportToZhujianlu(weaponId: w.id)
+                        }
+                    }
                 }
 
                 Text(isOverwrite
@@ -522,6 +576,7 @@ struct ShibingSoulPanelView: View {
                 ForEach(Self.essenceOptions) { opt in
                     let have = essenceCount(for: opt.id)
                     let isCurrent = (w.lv >= 10 && w.elem == opt.id)
+                    let canImbueNow = sbState.inZhujianlu && have >= 1 && (!isOverwrite || sbState.lingcui.yuanjing >= 50)
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(opt.title)
@@ -538,9 +593,18 @@ struct ShibingSoulPanelView: View {
                             } else {
                                 WuxiaActionChip(
                                     isOverwrite ? "重浸" : "浸入",
-                                    style: opt.isMythic ? .primary : .gold
+                                    style: canImbueNow ? (opt.isMythic ? .primary : .gold) : .secondary
                                 ) {
-                                    confirmingImbue = (weapon: w, elemKey: opt.id, elemTitle: opt.title, isOverwrite: isOverwrite)
+                                    if !sbState.inZhujianlu {
+                                        localHint = "浸入天地灵粹须借「扬州城·铸剑庐」干将炉火，请先点击右上角「神行赴铸剑庐」。"
+                                    } else if have < 1 {
+                                        localHint = "行囊中尚无可用的未锁定【\(opt.title)】。"
+                                    } else if isOverwrite && sbState.lingcui.yuanjing < 50 {
+                                        localHint = "洗魂重浸覆盖旧灵粹需额外消耗 50 枚未锁定元晶（当前 \(sbState.lingcui.yuanjing)）。"
+                                    } else {
+                                        localHint = ""
+                                        confirmingImbue = (weapon: w, elemKey: opt.id, elemTitle: opt.title, isOverwrite: isOverwrite)
+                                    }
                                 }
                             }
                         }

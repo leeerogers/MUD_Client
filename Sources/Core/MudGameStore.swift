@@ -2116,6 +2116,8 @@ public final class MudGameStore {
         next.maxMp = data["maxMp"].intValue
         next.mp = data["mp"].intValue
         next.selectedId = data["selectedId"].stringValue
+        next.notice = data["notice"].stringValue
+        next.noticeError = data["noticeError"].boolValue
 
         let lc = data["lingcui"]
         next.lingcui.hunyuan = lc["hunyuan"].intValue
@@ -2183,6 +2185,8 @@ public final class MudGameStore {
         next.maxCount = max(1, data["maxCount"].int ?? 3)
         next.pot = data["pot"].intValue
         next.yuanjing = data["yuanjing"].intValue
+        next.notice = data["notice"].stringValue
+        next.noticeError = data["noticeError"].boolValue
 
         let c = data["costs"]
         if !c.isNull {
@@ -2299,7 +2303,16 @@ public final class MudGameStore {
                         }
                     }
                 }
-                next.presets[slotKey] = MudZichuangPresetPack(desc: desc, actions: acts, pfm: pfmMap)
+                var styleDescMap: [String: String] = [:]
+                if let sdObj = packVal["styleDescs"].object {
+                    for (stKey, stVal) in sdObj {
+                        let sText = stVal.stringValue
+                        if !sText.isEmpty {
+                            styleDescMap[stKey] = sText
+                        }
+                    }
+                }
+                next.presets[slotKey] = MudZichuangPresetPack(desc: desc, styleDescs: styleDescMap, actions: acts, pfm: pfmMap)
             }
         }
 

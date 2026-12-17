@@ -1,5 +1,22 @@
 import SwiftUI
 
+fileprivate func validateZichuangChineseTitle(_ raw: String, label: String) -> String? {
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if trimmed.isEmpty {
+        return "请填写\(label)（2~6 个纯中文汉字）。"
+    }
+    let count = trimmed.count
+    if count < 2 || count > 6 {
+        return "\(label)长度须为 2~6 个纯中文汉字（当前 \(count) 字）。"
+    }
+    for scalar in trimmed.unicodeScalars {
+        if !(scalar.value >= 0x4E00 && scalar.value <= 0x9FA5) {
+            return "\(label)仅允许使用纯中文汉字，不可包含空格、数字、标点或符号。"
+        }
+    }
+    return nil
+}
+
 /// 「武学 → 创武」宗师闭关自创武功与自编绝招管理视图（创始人绝对独占）
 struct ZichuangMartialView: View {
     @Bindable var store: MudGameStore
@@ -26,6 +43,19 @@ struct ZichuangMartialView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
                 overviewHeaderCard
+
+                if !zc.notice.isEmpty {
+                    WuxiaCard(padding: 10) {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: zc.noticeError ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
+                                .foregroundStyle(zc.noticeError ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                            Text(zc.notice)
+                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                .foregroundStyle(zc.noticeError ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                            Spacer()
+                        }
+                    }
+                }
 
                 if !zc.hasLoaded {
                     WuxiaCard {
@@ -385,6 +415,7 @@ struct ZichuangCreateWizardSheet: View {
     @State private var pfmNameDraft: String = ""
     @State private var pfmModelId: String = "lianji"
     @State private var pfmMsgDraft: String = ""
+    @State private var validationError: String = ""
 
     private var zc: MudZichuangState {
         store.zichuangState
@@ -474,7 +505,12 @@ struct ZichuangCreateWizardSheet: View {
                             ForEach(zc.styles) { st in
                                 Button {
                                     WuxiaHaptics.lightTap()
+                                    let prevStyleDesc = zc.presets[selectedSlotId]?.styleDescs[selectedStyleId] ?? zc.presets[selectedSlotId]?.desc ?? ""
                                     selectedStyleId = st.id
+                                    if let nextStyleDesc = zc.presets[selectedSlotId]?.styleDescs[st.id],
+                                       (descDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || descDraft == prevStyleDesc) {
+                                        descDraft = nextStyleDesc
+                                    }
                                 } label: {
                                     HStack {
                                         Image(systemName: selectedStyleId == st.id ? "largecircle.fill.circle" : "circle")
@@ -576,6 +612,19 @@ struct ZichuangCreateWizardSheet: View {
                         }
                     }
 
+                    if !validationError.isEmpty {
+                        WuxiaCard(padding: 10) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Text(validationError)
+                                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Spacer()
+                            }
+                        }
+                    }
+
                     Button {
                         submitCreate()
                     } label: {
@@ -625,7 +674,7 @@ struct ZichuangCreateWizardSheet: View {
         let title = cleanTitle.isEmpty ? "太初神功" : cleanTitle
 
         if let preset = zc.presets[selectedSlotId] {
-            descDraft = preset.desc
+            descDraft = preset.styleDescs[selectedStyleId] ?? preset.desc
             let replaced = preset.actions.map { line in
                 line.replacingOccurrences(of: "太初剑", with: title)
                     .replacingOccurrences(of: "太初刀", with: title)
@@ -675,6 +724,48 @@ struct ZichuangCreateWizardSheet: View {
     }
 
     private func submitCreate() {
+        validationError = ""
+        if !zc.realmOk {
+            validationError = "需武道境界达到【武圣】及以上方可闭关自创武学。"
+            return
+        }
+        if let slot = currentSlot {
+            if slot.existingSkillId != nil {
+                validationError = "你在「\(slot.name)」一道已创有独门绝学，不可重复开创。"
+                return
+            }
+            if !slot.canCreateG5 {
+                validationError = "「\(slot.name)」满 500 级紫/橙/红武功未满 3 门（当前 \(slot.qualifiedCount)/3），暂不可开派。"
+                return
+            }
+            if selectedGrade == 6 && !slot.canCreateG6 {
+                validationError = "当前尚未满足直创红品【无上神武】资质，请先选择橙品神功开创。"
+                return
+            }
+        }
+        let cleanName = skillNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let err = validateZichuangChineseTitle(cleanName, label: "自创武学名称") {
+            validationError = err
+            return
+        }
+        if includeInitialPfm {
+            let pName = pfmNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !pName.isEmpty, let err = validateZichuangChineseTitle(pName, label: "自编绝招名称") {
+                validationError = err
+                return
+            }
+        }
+        let needPot = selectedGrade >= 6 ? zc.costs.g6Pot : zc.costs.g5Pot
+        let needYj = selectedGrade >= 6 ? zc.costs.g6Yj : zc.costs.g5Yj
+        if zc.pot < needPot {
+            validationError = "潜能不足：开创此功需 \(needPot / 10000) 万潜能（当前 \(zc.pot)）。"
+            return
+        }
+        if zc.yuanjing < needYj {
+            validationError = "未锁定元晶不足：开创此功需 \(needYj) 枚元晶（当前可用 \(zc.yuanjing) 枚）。"
+            return
+        }
+
         let lines = actionsDraftText
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -684,7 +775,7 @@ struct ZichuangCreateWizardSheet: View {
             "slot": selectedSlotId,
             "grade": selectedGrade,
             "style": selectedStyleId,
-            "name": skillNameDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+            "name": cleanName,
             "desc": descDraft.trimmingCharacters(in: .whitespacesAndNewlines),
             "actions": lines
         ]
@@ -712,6 +803,7 @@ struct ZichuangPfmForgeSheet: View {
     @State private var pfmNameDraft: String = ""
     @State private var selectedModelId: String = "lianji"
     @State private var castMsgDraft: String = ""
+    @State private var validationError: String = ""
 
     private var zc: MudZichuangState {
         store.zichuangState
@@ -790,11 +882,43 @@ struct ZichuangPfmForgeSheet: View {
                         }
                     }
 
+                    if !validationError.isEmpty {
+                        WuxiaCard(padding: 10) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Text(validationError)
+                                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Spacer()
+                            }
+                        }
+                    }
+
                     Button {
+                        let cleanName = pfmNameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                        if let err = validateZichuangChineseTitle(cleanName, label: "自编绝招名称") {
+                            validationError = err
+                            return
+                        }
+                        let otherName = (slotKey == "pfm1" ? skill.pfm2?.name : skill.pfm1?.name) ?? ""
+                        if !otherName.isEmpty && otherName == cleanName {
+                            validationError = "同一门自创武学的两式绝招名称不可相同。"
+                            return
+                        }
+                        if otherSlotModel == selectedModelId {
+                            validationError = "两式绝招须选用不同的流派模型，不可重复叠加同模型。"
+                            return
+                        }
+                        if zc.pot < zc.costs.pfmPot {
+                            validationError = "潜能不足：推演绝招需 \(zc.costs.pfmPot / 10000) 万潜能（当前 \(zc.pot)）。"
+                            return
+                        }
+                        validationError = ""
                         let payload: [String: Any] = [
                             "id": skill.id,
                             "slotKey": slotKey,
-                            "name": pfmNameDraft.trimmingCharacters(in: .whitespacesAndNewlines),
+                            "name": cleanName,
                             "model": selectedModelId,
                             "castMsg": castMsgDraft.trimmingCharacters(in: .whitespacesAndNewlines)
                         ]
@@ -863,6 +987,7 @@ struct ZichuangEditTextSheet: View {
 
     @State private var descDraft: String = ""
     @State private var actionsTextDraft: String = ""
+    @State private var validationError: String = ""
 
     var body: some View {
         NavigationStack {
@@ -897,7 +1022,26 @@ struct ZichuangEditTextSheet: View {
                         }
                     }
 
+                    if !validationError.isEmpty {
+                        WuxiaCard(padding: 10) {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Text(validationError)
+                                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Spacer()
+                            }
+                        }
+                    }
+
                     Button {
+                        let needPot = store.zichuangState.costs.editPot
+                        if store.zichuangState.pot < needPot {
+                            validationError = "潜能不足：润色修订心法与招式需 \(needPot / 10000) 万潜能（当前 \(store.zichuangState.pot)）。"
+                            return
+                        }
+                        validationError = ""
                         let lines = actionsTextDraft
                             .components(separatedBy: .newlines)
                             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
