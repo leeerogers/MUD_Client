@@ -94,6 +94,19 @@ public struct MudActiveBuff: Identifiable, Equatable, Sendable {
     public var overtimeMs: Int
     public var isDownside: Bool
     public var receivedAt: Date
+    public var effectDesc: String = ""
+
+    public func remainingSeconds(at now: Date) -> Double? {
+        guard durationMs > 0 else { return nil }
+        let remainMs = Double(durationMs - overtimeMs) - now.timeIntervalSince(receivedAt) * 1000.0
+        return max(0, remainMs / 1000.0)
+    }
+
+    public func remainingProgress(at now: Date) -> Double {
+        guard durationMs > 0, let rem = remainingSeconds(at: now) else { return 1.0 }
+        let totalSec = max(0.1, Double(durationMs) / 1000.0)
+        return min(1.0, max(0.0, rem / totalSec))
+    }
 }
 
 public struct MudRoomEntity: Identifiable, Equatable, Sendable {

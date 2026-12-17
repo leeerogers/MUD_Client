@@ -51,6 +51,38 @@ struct EntityInteractionSheet: View {
                                     mp: live.mp,
                                     maxMp: live.maxMp
                                 )
+
+                                if !live.buffs.isEmpty {
+                                    TimelineView(.periodic(from: .now, by: 0.5)) { timeline in
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            ForEach(live.buffs) { buff in
+                                                let tint = buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
+                                                HStack(alignment: .top, spacing: 6) {
+                                                    Text("\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
+                                                        .font(.caption.weight(.bold))
+                                                        .foregroundStyle(tint)
+                                                    if !buff.effectDesc.isEmpty {
+                                                        Text(MudRichText.stripAllTags(buff.effectDesc))
+                                                            .font(.caption)
+                                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                                    }
+                                                    Spacer(minLength: 4)
+                                                    if let rem = buff.remainingSeconds(at: timeline.date) {
+                                                        Text("\(Int(ceil(rem)))s")
+                                                            .font(.system(.caption2, design: .monospaced, weight: .bold))
+                                                            .foregroundStyle(tint)
+                                                    }
+                                                }
+                                                .padding(.horizontal, 8)
+                                                .padding(.vertical, 5)
+                                                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 7))
+                                            }
+                                        }
+                                    }
+                                    .onAppear {
+                                        store.requestBuffDetailsSync(for: live.id)
+                                    }
+                                }
                             }
 
                             if !detail.rawDesc.isEmpty {

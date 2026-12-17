@@ -16,6 +16,8 @@ struct JianghuTabView: View {
     @State private var isShowingCommandInput: Bool = false
     @State private var rawCommandDraft: String = ""
     @State private var isLogNearBottom: Bool = true
+    @State private var buffFloatSavedOffset: CGSize = .zero
+    @State private var buffFloatLiveDrag: CGSize = .zero
 
     private struct ResolvedExitSlot {
         let dirCommand: String
@@ -423,7 +425,9 @@ struct JianghuTabView: View {
                                     }
                                     Text(roleBadgeTag(for: entity, isSelf: isSelf))
                                         .font(.caption2.weight(.heavy))
+                                        .lineLimit(1)
                                 }
+                                .fixedSize(horizontal: true, vertical: false)
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, isQuestTarget ? 6 : 5)
                                 .padding(.vertical, 1.5)
@@ -441,6 +445,18 @@ struct JianghuTabView: View {
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 0.5)
                                         .background(WuxiaTheme.bronzeGold.opacity(0.18), in: Capsule())
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+
+                                if !isSelf && !entity.buffs.isEmpty {
+                                    let hasDebuff = entity.buffs.contains(where: \.isDownside)
+                                    Text("\(entity.buffs.count)态")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(hasDebuff ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 0.5)
+                                        .background((hasDebuff ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen).opacity(0.16), in: Capsule())
+                                        .fixedSize(horizontal: true, vertical: false)
                                 }
                             }
                             if !entity.isGroundObject {
@@ -460,7 +476,7 @@ struct JianghuTabView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .frame(minWidth: isQuestTarget ? 124 : 104, maxWidth: isQuestTarget ? 186 : 160, minHeight: 36, maxHeight: 38, alignment: .leading)
+                        .frame(minWidth: isQuestTarget ? 132 : 104, maxWidth: isQuestTarget ? 214 : 172, minHeight: 36, maxHeight: 38, alignment: .leading)
                         .background(
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .fill(
@@ -929,9 +945,238 @@ struct JianghuTabView: View {
                     .padding(.top, 10)
                     .padding(.trailing, 12)
                 }
+                .overlay(alignment: .bottomLeading) {
+                    if shouldDisplayBuffFloatingCard {
+                        buffFloatingCard
+                            .offset(
+                                x: buffFloatSavedOffset.width + buffFloatLiveDrag.width,
+                                y: buffFloatSavedOffset.height + buffFloatLiveDrag.height
+                            )
+                            .padding(.leading, 10)
+                            .padding(.bottom, 8)
+                            .transition(.scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity))
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var activeEnemyBuffEntities: [MudRoomEntity] {
+        store.roomEntities.filter { $0.id != store.playerId && !$0.isGroundObject && !$0.buffs.isEmpty }
+    }
+
+    private var shouldDisplayBuffFloatingCard: Bool {
+        let hasAnyBuff = !store.playerBuffs.isEmpty || !activeEnemyBuffEntities.isEmpty
+        if store.isShowingBuffFloat {
+            return true
+        }
+        return store.autoShowBuffFloat && hasAnyBuff
+    }
+
+    /// 可自由拖拽的小型「状态详情悬浮窗」（实时倒计时 + 具体数值效果 + 自动常驻钉选）
+    private var buffFloatingCard: some View {
+        TimelineView(.periodic(from: .now, by: 0.2)) { timeline in
+            let now = timeline.date
+            let totalCount = store.playerBuffs.count + activeEnemyBuffEntities.reduce(0) { $0 + $1.buffs.count }
+
+            VStack(alignment: .leading, spacing: 0) {
+                // 紧凑悬浮窗标题栏（按住标题栏可自由拖拽位置、可切换自动常驻、可一键关闭）
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles.rectangle.stack.fill")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+
+                    Text("状态浮窗\(totalCount > 0 ? " (\(totalCount))" : "")")
+                        .font(.system(size: 12, weight: .bold, design: .serif))
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+
+                    Spacer(minLength: 4)
+
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        store.autoShowBuffFloat.toggle()
+                        if store.autoShowBuffFloat {
+                            store.requestBuffDetailsSync(for: store.playerId)
+                        }
+                    } label: {
+                        HStack(spacing: 2) {
+                            Image(systemName: store.autoShowBuffFloat ? "pin.fill" : "pin")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text("自动")
+                                .font(.system(size: 10.5, weight: .semibold))
+                        }
+                        .foregroundStyle(store.autoShowBuffFloat ? .white : WuxiaTheme.secondaryInk)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(
+                            store.autoShowBuffFloat ? WuxiaTheme.bronzeGold : WuxiaTheme.elevatedSlotBackground,
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(.plain)
+
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        withAnimation(.easeOut(duration: 0.15)) {
+                            store.isShowingBuffFloat = false
+                            store.focusedBuffKey = nil
+                            if store.autoShowBuffFloat {
+                                store.autoShowBuffFloat = false
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 14))
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                            .frame(width: 22, height: 22)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(WuxiaTheme.elevatedSlotBackground.opacity(0.85))
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                        .onChanged { val in
+                            buffFloatLiveDrag = val.translation
+                        }
+                        .onEnded { val in
+                            buffFloatSavedOffset.width += val.translation.width
+                            buffFloatSavedOffset.height += val.translation.height
+                            buffFloatLiveDrag = .zero
+                        }
+                )
+
+                Divider()
+
+                if store.playerBuffs.isEmpty && activeEnemyBuffEntities.isEmpty {
+                    Text("当前暂无生效中的增益或负面状态\n（点亮右上「自动」可在触发状态时自动浮出）")
+                        .font(.system(size: 11))
+                        .foregroundStyle(WuxiaTheme.mutedInk)
+                        .lineSpacing(2)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 8)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 7) {
+                            ForEach(store.playerBuffs) { buff in
+                                floatingBuffItemRow(
+                                    buff: buff,
+                                    ownerId: store.playerId,
+                                    ownerTag: nil,
+                                    now: now
+                                )
+                            }
+
+                            ForEach(activeEnemyBuffEntities) { enemy in
+                                let pureName = compactEntityDisplayName(for: enemy, isSelf: false)
+                                ForEach(enemy.buffs) { buff in
+                                    floatingBuffItemRow(
+                                        buff: buff,
+                                        ownerId: enemy.id,
+                                        ownerTag: pureName,
+                                        now: now
+                                    )
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 7)
+                    }
+                    .frame(maxHeight: 168)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(width: 252)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(WuxiaTheme.cardBackground.opacity(0.96))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.42), radius: 8, y: 3)
+        }
+    }
+
+    private func floatingBuffItemRow(
+        buff: MudActiveBuff,
+        ownerId: String,
+        ownerTag: String?,
+        now: Date
+    ) -> some View {
+        let tint = buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
+        let isFocused = store.focusedBuffKey == "\(ownerId)|\(buff.sid)"
+        let remSec = buff.remainingSeconds(at: now)
+        let ratio = buff.remainingProgress(at: now)
+
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 4) {
+                Text(buff.isDownside ? "减" : "增")
+                    .font(.system(size: 9.5, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(tint, in: RoundedRectangle(cornerRadius: 3.5))
+
+                if let ownerTag, !ownerTag.isEmpty {
+                    Text("\(ownerTag)·")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                        .lineLimit(1)
+                }
+
+                Text("\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                if let remSec {
+                    Text(remSec >= 10 ? "\(Int(remSec.rounded()))s" : String(format: "%.1fs", remSec))
+                        .font(.system(size: 11, weight: .bold, design: .monospaced))
+                        .foregroundStyle(remSec <= 3.0 ? WuxiaTheme.cinnabarRed : WuxiaTheme.primaryInk)
+                } else {
+                    Text("持续")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                }
+            }
+
+            if remSec != nil {
+                GeometryReader { barGeo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(WuxiaTheme.elevatedSlotBackground)
+                        Capsule()
+                            .fill(tint.opacity(0.75))
+                            .frame(width: max(2, barGeo.size.width * ratio))
+                    }
+                }
+                .frame(height: 2.5)
+            }
+
+            let descText = buff.effectDesc.isEmpty ? "正在读取状态效果…" : MudRichText.stripAllTags(buff.effectDesc)
+            Text(descText)
+                .font(.system(size: 11))
+                .foregroundStyle(WuxiaTheme.secondaryInk)
+                .lineSpacing(1.5)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 5)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(isFocused ? tint.opacity(0.13) : WuxiaTheme.elevatedSlotBackground.opacity(0.5))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(isFocused ? tint.opacity(0.65) : WuxiaTheme.hairlineBorder, lineWidth: isFocused ? 1 : 0.6)
+        )
     }
 
     private func scrollToBottomNow(proxy: ScrollViewProxy, animated: Bool, requireAutoEnabled: Bool) {
@@ -969,30 +1214,89 @@ struct JianghuTabView: View {
         VStack(spacing: 4) {
             Divider()
 
-            // 激活 Buff / Debuff 状态条（锁定单行高度）
-            if !store.playerBuffs.isEmpty {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
-                        ForEach(store.playerBuffs) { buff in
-                            Button {
-                                store.sendCommand("status \(buff.sid)")
-                            } label: {
-                                Text("\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+            // 激活 Buff / Debuff 状态条（实时倒计时胶囊，点击唤出紧凑状态悬浮小窗，不刷屏战报）
+            if !store.playerBuffs.isEmpty || !activeEnemyBuffEntities.isEmpty {
+                TimelineView(.periodic(from: .now, by: 0.2)) { timeline in
+                    let now = timeline.date
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(store.playerBuffs) { buff in
+                                let tint = buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
+                                let remSec = buff.remainingSeconds(at: now)
+                                let ratio = buff.remainingProgress(at: now)
+                                let isFocused = store.isShowingBuffFloat && store.focusedBuffKey == "\(store.playerId)|\(buff.sid)"
+
+                                Button {
+                                    WuxiaHaptics.lightTap()
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        store.inspectBuff(sid: buff.sid, ownerId: store.playerId)
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text("\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
+                                            .font(.caption2.weight(.bold))
+                                        if let remSec {
+                                            Text("\(Int(ceil(remSec)))s")
+                                                .font(.system(size: 10.5, weight: .bold, design: .monospaced))
+                                                .opacity(0.9)
+                                        }
+                                    }
+                                    .foregroundStyle(tint)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 4)
                                     .background(
-                                        (buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen).opacity(0.13),
-                                        in: Capsule()
+                                        GeometryReader { pillGeo in
+                                            ZStack(alignment: .leading) {
+                                                Capsule()
+                                                    .fill(tint.opacity(0.11))
+                                                Capsule()
+                                                    .fill(tint.opacity(0.22))
+                                                    .frame(width: max(0, pillGeo.size.width * ratio))
+                                            }
+                                            .clipShape(Capsule())
+                                        }
                                     )
+                                    .overlay(
+                                        Capsule()
+                                            .strokeBorder(tint.opacity(isFocused ? 0.9 : 0.45), lineWidth: isFocused ? 1.3 : 0.8)
+                                    )
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+
+                            ForEach(activeEnemyBuffEntities) { enemy in
+                                let eName = compactEntityDisplayName(for: enemy, isSelf: false)
+                                ForEach(enemy.buffs) { buff in
+                                    let tint = buff.isDownside ? WuxiaTheme.cinnabarRed : WuxiaTheme.bronzeGold
+                                    let remSec = buff.remainingSeconds(at: now)
+                                    Button {
+                                        WuxiaHaptics.lightTap()
+                                        withAnimation(.easeOut(duration: 0.16)) {
+                                            store.inspectBuff(sid: buff.sid, ownerId: enemy.id)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 3) {
+                                            Text("\(eName)·\(buff.name)\(buff.count > 1 ? "×\(buff.count)" : "")")
+                                                .font(.system(size: 10.5, weight: .semibold))
+                                            if let remSec {
+                                                Text("\(Int(ceil(remSec)))s")
+                                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                            }
+                                        }
+                                        .foregroundStyle(tint)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3.5)
+                                        .background(tint.opacity(0.12), in: Capsule())
+                                        .overlay(Capsule().strokeBorder(tint.opacity(0.45), lineWidth: 0.8))
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
                         }
+                        .padding(.horizontal, 12)
                     }
-                    .padding(.horizontal, 12)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
-                .fixedSize(horizontal: false, vertical: true)
             }
 
             // 常驻紧凑日常与场景动作栏（还原原版 def_actions：打坐 / 疗伤 / 挖矿 / 观察 / 战时逃跑 / 修炼收功，绝不被绝招挤没）

@@ -75,6 +75,7 @@ public final class MudGameStore {
     private let keepAwakeKey = "wushen_keep_screen_awake_v1"
     private let keepBackgroundKey = "wushen_keep_background_online_v1"
     private let autoScrollLogKey = "wushen_auto_scroll_log_v1"
+    private let autoShowBuffFloatKey = "wushen_auto_show_buff_float_v1"
     private let recentChatKeyPrefix = "wushen_recent_chat_v1_"
     private let maxLogCapacity = 300
     private let maxPausedLogCapacity = 900
@@ -119,6 +120,13 @@ public final class MudGameStore {
     public var playerMp: Int = 100
     public var playerMaxMp: Int = 100
     public var playerBuffs: [MudActiveBuff] = []
+    public var isShowingBuffFloat: Bool = false
+    public var focusedBuffKey: String? = nil
+    public var autoShowBuffFloat: Bool = false {
+        didSet {
+            UserDefaults.standard.set(autoShowBuffFloat, forKey: autoShowBuffFloatKey)
+        }
+    }
     public var inCombat: Bool = false
     public var isDead: Bool = false
     public var deathReliveCommands: [MudCommandButton] = []
@@ -307,6 +315,9 @@ public final class MudGameStore {
         }
         if UserDefaults.standard.object(forKey: autoScrollLogKey) != nil {
             autoScrollLog = UserDefaults.standard.bool(forKey: autoScrollLogKey)
+        }
+        if UserDefaults.standard.object(forKey: autoShowBuffFloatKey) != nil {
+            autoShowBuffFloat = UserDefaults.standard.bool(forKey: autoShowBuffFloatKey)
         }
 
         wsClient.onPhaseChanged = { [weak self] phase in
@@ -966,6 +977,9 @@ public final class MudGameStore {
 
         case "status":
             applyBuffMutation(data)
+
+        case "buff_detail":
+            applyBuffDetailPacket(data)
 
         case "combat":
             if data["start"].boolValue {
@@ -2347,7 +2361,8 @@ public final class MudGameStore {
             durationMs: raw["duration"].intValue,
             overtimeMs: raw["overtime"].intValue,
             isDownside: raw["downside"].boolValue,
-            receivedAt: Date()
+            receivedAt: Date(),
+            effectDesc: MudRichText.stripAllTags(raw["desc"].stringValue)
         )
     }
 
@@ -2356,7 +2371,93 @@ public final class MudGameStore {
         playerMaxHp = entity.maxHp
         playerMp = entity.mp
         playerMaxMp = entity.maxMp
-        playerBuffs = entity.buffs
+        let oldDescMap = Dictionary(uniqueKeysWithValues: playerBuffs.map { ("\($0.sid)|\($0.count)", $0.effectDesc) })
+        var merged = entity.buffs
+        for idx in merged.indices where merged[idx].effectDesc.isEmpty {
+            if let cached = oldDescMap["\(merged[idx].sid)|\(merged[idx].count)"], !cached.isEmpty {
+                merged[idx].effectDesc = cached
+            }
+        }
+        playerBuffs = merged
+        if playerBuffs.contains(where: { $0.effectDesc.isEmpty }) {
+            requestBuffDetailsSync(for: playerId)
+        }
+    }
+
+    public func inspectBuff(sid: String, ownerId: String) {
+        let resolvedOwner = ownerId.isEmpty ? playerId : ownerId
+        let key = "\(resolvedOwner)|\(sid)"
+        if isShowingBuffFloat && focusedBuffKey == key && !autoShowBuffFloat {
+            isShowingBuffFloat = false
+            focusedBuffKey = nil
+            return
+        }
+        focusedBuffKey = key
+        isShowingBuffFloat = true
+        requestBuffDetailsSync(for: resolvedOwner)
+        // 同时拉取房间内有 Buff 的敌方目标详情，方便一窗对照双方增减益
+        for entity in roomEntities where entity.id != playerId && !entity.buffs.isEmpty {
+            requestBuffDetailsSync(for: entity.id)
+        }
+    }
+
+    public func requestBuffDetailsSync(for targetId: String) {
+        guard sessionStage == .inWorld else { return }
+        if targetId.isEmpty || targetId == playerId {
+            sendCommand("status json", fromAutomation: true)
+        } else {
+            sendCommand("status json \(targetId)", fromAutomation: true)
+        }
+    }
+
+    private func applyBuffDetailPacket(_ data: MudJSONValue) {
+        let targetId = data["id"].stringValue
+        let items = data["items"].array ?? []
+        let now = Date()
+
+        func mergeDetails(into list: inout [MudActiveBuff]) {
+            for item in items {
+                let sid = item["sid"].stringValue
+                guard !sid.isEmpty else { continue }
+                let desc = item["desc"].stringValue
+                let count = max(1, item["count"].int ?? 1)
+                let dur = item["duration"].intValue
+                let over = item["overtime"].intValue
+                let down = item["downside"].boolValue
+                let cleanName = MudRichText.stripAllTags(item["name"].stringValue)
+                if let idx = list.firstIndex(where: { $0.sid == sid }) {
+                    if !cleanName.isEmpty { list[idx].name = cleanName }
+                    list[idx].count = count
+                    list[idx].durationMs = dur
+                    list[idx].overtimeMs = over
+                    list[idx].receivedAt = now
+                    list[idx].isDownside = down
+                    if !desc.isEmpty {
+                        list[idx].effectDesc = desc
+                    }
+                } else {
+                    list.append(
+                        MudActiveBuff(
+                            sid: sid,
+                            name: cleanName.isEmpty ? sid : cleanName,
+                            count: count,
+                            durationMs: dur,
+                            overtimeMs: over,
+                            isDownside: down,
+                            receivedAt: now,
+                            effectDesc: desc
+                        )
+                    )
+                }
+            }
+        }
+
+        if targetId == playerId || targetId.isEmpty {
+            mergeDetails(into: &playerBuffs)
+        }
+        if let eIdx = roomEntities.firstIndex(where: { $0.id == targetId }) {
+            mergeDetails(into: &roomEntities[eIdx].buffs)
+        }
     }
 
     private func applyBuffMutation(_ data: MudJSONValue) {
@@ -2364,13 +2465,23 @@ public final class MudGameStore {
         let action = data["action"].stringValue
         let singleSid = data["sid"].string
         let arraySids: Set<String> = Set((data["sid"].array ?? []).compactMap { $0.string }.filter { !$0.isEmpty && $0 != "0" })
+        var needsDetailSync = false
 
         func mutate(_ list: inout [MudActiveBuff]) {
             switch action {
             case "clear":
                 list.removeAll()
             case "load":
-                list = (data["items"].array ?? []).compactMap(parseBuff)
+                let oldDescMap = Dictionary(uniqueKeysWithValues: list.map { ("\($0.sid)|\($0.count)", $0.effectDesc) })
+                var loaded = (data["items"].array ?? []).compactMap(parseBuff)
+                for i in loaded.indices where loaded[i].effectDesc.isEmpty {
+                    if let cached = oldDescMap["\(loaded[i].sid)|\(loaded[i].count)"], !cached.isEmpty {
+                        loaded[i].effectDesc = cached
+                    } else {
+                        needsDetailSync = true
+                    }
+                }
+                list = loaded
             case "remove":
                 if !arraySids.isEmpty {
                     list.removeAll { arraySids.contains($0.sid) }
@@ -2379,22 +2490,38 @@ public final class MudGameStore {
                 }
             case "refresh":
                 if let s = singleSid, let idx = list.firstIndex(where: { $0.sid == s }) {
-                    if let c = data["count"].int { list[idx].count = c }
-                    if let d = data["duration"].int, d > 0 { list[idx].durationMs = d }
-                }
-            case "override":
-                if let s = singleSid, let idx = list.firstIndex(where: { $0.sid == s }) {
-                    if let c = data["count"].int { list[idx].count = c }
+                    if let c = data["count"].int, c != list[idx].count {
+                        list[idx].count = c
+                        needsDetailSync = true
+                    }
                     if let d = data["duration"].int, d > 0 { list[idx].durationMs = d }
                     list[idx].overtimeMs = 0
                     list[idx].receivedAt = Date()
+                    if list[idx].effectDesc.isEmpty { needsDetailSync = true }
+                }
+            case "override":
+                if let s = singleSid, let idx = list.firstIndex(where: { $0.sid == s }) {
+                    if let c = data["count"].int, c != list[idx].count {
+                        list[idx].count = c
+                        needsDetailSync = true
+                    }
+                    if let d = data["duration"].int, d > 0 { list[idx].durationMs = d }
+                    list[idx].overtimeMs = 0
+                    list[idx].receivedAt = Date()
+                    if list[idx].effectDesc.isEmpty { needsDetailSync = true }
                 }
             case "add":
-                if let buff = parseBuff(data) {
+                if var buff = parseBuff(data) {
                     if let idx = list.firstIndex(where: { $0.sid == buff.sid }) {
+                        if buff.effectDesc.isEmpty && list[idx].count == buff.count {
+                            buff.effectDesc = list[idx].effectDesc
+                        }
                         list[idx] = buff
                     } else {
                         list.append(buff)
+                    }
+                    if buff.effectDesc.isEmpty {
+                        needsDetailSync = true
                     }
                 }
             default:
@@ -2402,21 +2529,34 @@ public final class MudGameStore {
             }
         }
 
-        if targetId == playerId || targetId.isEmpty {
+        let isSelfTarget = (targetId == playerId || targetId.isEmpty)
+        if isSelfTarget {
             mutate(&playerBuffs)
         }
         if let idx = roomEntities.firstIndex(where: { $0.id == targetId }) {
             mutate(&roomEntities[idx].buffs)
         }
+
+        if needsDetailSync {
+            if isSelfTarget {
+                requestBuffDetailsSync(for: playerId)
+            } else if isShowingBuffFloat || autoShowBuffFloat || activeEntitySheet?.id == targetId {
+                requestBuffDetailsSync(for: targetId)
+            }
+        }
     }
 
     private func pruneExpiredBuffs() {
         let now = Date()
-        playerBuffs.removeAll { buff in
+        let isExpired: (MudActiveBuff) -> Bool = { buff in
             guard buff.durationMs > 0 else { return false }
             let remainingMs = Double(buff.durationMs - buff.overtimeMs)
             guard remainingMs > 0 else { return true }
             return now.timeIntervalSince(buff.receivedAt) * 1000.0 > remainingMs + 1500.0
+        }
+        playerBuffs.removeAll(where: isExpired)
+        for idx in roomEntities.indices where !roomEntities[idx].buffs.isEmpty {
+            roomEntities[idx].buffs.removeAll(where: isExpired)
         }
     }
 
