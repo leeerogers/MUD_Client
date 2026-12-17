@@ -165,8 +165,8 @@ public struct MudLogLine: Identifiable, Equatable, Sendable {
     }
 }
 
-public struct MudChatMessage: Identifiable, Equatable, Sendable {
-    public let id = UUID()
+public struct MudChatMessage: Identifiable, Codable, Equatable, Sendable {
+    public var id: UUID
     public let channel: String
     public let senderName: String
     public let senderUid: String
@@ -174,6 +174,26 @@ public struct MudChatMessage: Identifiable, Equatable, Sendable {
     public let realmLevel: Int
     public let familyName: String
     public let timestamp: Date
+
+    public init(
+        id: UUID = UUID(),
+        channel: String,
+        senderName: String,
+        senderUid: String,
+        rawContent: String,
+        realmLevel: Int,
+        familyName: String,
+        timestamp: Date
+    ) {
+        self.id = id
+        self.channel = channel
+        self.senderName = senderName
+        self.senderUid = senderUid
+        self.rawContent = rawContent
+        self.realmLevel = realmLevel
+        self.familyName = familyName
+        self.timestamp = timestamp
+    }
 
     public var channelLabel: String {
         switch channel {
@@ -191,6 +211,26 @@ public struct MudChatMessage: Identifiable, Equatable, Sendable {
         case "sys": return "系统"
         case "es": return "全区"
         default: return "江湖"
+        }
+    }
+
+    /// 主界面多行江湖传音窗展示标签（还原宗师~武神境界前缀与具体门派/区服名）
+    public var displayTagLabel: String {
+        switch channel {
+        case "fam":
+            return familyName.isEmpty ? "门派" : familyName
+        case "es":
+            return familyName.isEmpty ? "全区" : familyName
+        case "chat":
+            switch realmLevel {
+            case 3: return "宗师"
+            case 4: return "武圣"
+            case 5: return "武帝"
+            case 6: return "武神"
+            default: return "闲聊"
+            }
+        default:
+            return channelLabel
         }
     }
 }

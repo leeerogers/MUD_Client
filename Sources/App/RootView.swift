@@ -69,8 +69,8 @@ struct InGameTimeBatteryStrip: View {
                 }
             }
             .padding(.horizontal, hasIslandOrNotch ? 30 : 16)
-            .frame(height: 20)
-            .padding(.top, hasIslandOrNotch ? (topSafeInset >= 54 ? 15 : 11) : max(6, topSafeInset))
+            .frame(height: 17)
+            .padding(.top, topSafeInset >= 61 ? 13 : (topSafeInset >= 54 ? 11 : (topSafeInset >= 44 ? 8 : max(4, topSafeInset))))
         }
         .onAppear {
             UIDevice.current.isBatteryMonitoringEnabled = true

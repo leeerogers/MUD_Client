@@ -74,6 +74,7 @@ public final class MudGameStore {
     private let selectedProfileKey = "wushen_selected_profile_id_v2"
     private let keepAwakeKey = "wushen_keep_screen_awake_v1"
     private let autoScrollLogKey = "wushen_auto_scroll_log_v1"
+    private let recentChatKeyPrefix = "wushen_recent_chat_v1_"
     private let maxLogCapacity = 300
     private let maxPausedLogCapacity = 900
 
@@ -81,7 +82,12 @@ public final class MudGameStore {
 
     public var serverProfiles: [MudServerProfile] = []
     public var selectedProfileId: String = MudServerProfile.defaultPublic.id {
-        didSet { UserDefaults.standard.set(selectedProfileId, forKey: selectedProfileKey) }
+        didSet {
+            UserDefaults.standard.set(selectedProfileId, forKey: selectedProfileKey)
+            if selectedProfileId != oldValue {
+                loadRecentChatCache()
+            }
+        }
     }
     public var remoteNodes: [MudRemoteServerNode] = []
     public var selectedRemoteNodeId: Int?
@@ -282,6 +288,7 @@ public final class MudGameStore {
 
     public init() {
         loadServerProfiles()
+        loadRecentChatCache()
         savedAccounts = KeychainVault.loadAccounts()
         if UserDefaults.standard.object(forKey: keepAwakeKey) != nil {
             keepScreenAwake = UserDefaults.standard.bool(forKey: keepAwakeKey)
@@ -369,6 +376,24 @@ public final class MudGameStore {
     private func persistServerProfiles() {
         if let data = try? JSONEncoder().encode(serverProfiles) {
             UserDefaults.standard.set(data, forKey: profilesKey)
+        }
+    }
+
+    private func loadRecentChatCache() {
+        let key = recentChatKeyPrefix + selectedProfileId
+        if let data = UserDefaults.standard.data(forKey: key),
+           let decoded = try? JSONDecoder().decode([MudChatMessage].self, from: data) {
+            chatMessages = decoded
+        } else {
+            chatMessages = []
+        }
+    }
+
+    private func saveRecentChatCache() {
+        let key = recentChatKeyPrefix + selectedProfileId
+        let slice = Array(chatMessages.suffix(40))
+        if let data = try? JSONEncoder().encode(slice) {
+            UserDefaults.standard.set(data, forKey: key)
         }
     }
 
@@ -1046,12 +1071,16 @@ public final class MudGameStore {
             }
 
         case "msg":
-            let rawSender = MudRichText.stripAllTags(data["name"].stringValue)
+            let ch = data["ch"].string ?? "chat"
+            var rawSender = MudRichText.stripAllTags(data["name"].stringValue)
+            if ch == "rumor" && rawSender.isEmpty {
+                rawSender = "某人"
+            }
             let rawFam = MudRichText.stripAllTags(data["fam"].stringValue)
             let srvPrefix = MudRichText.stripAllTags(data["server"].stringValue)
             let displayFam = srvPrefix.isEmpty ? rawFam : (rawFam.isEmpty ? srvPrefix : "\(srvPrefix)·\(rawFam)")
             let chat = MudChatMessage(
-                channel: data["ch"].string ?? "chat",
+                channel: ch,
                 senderName: rawSender,
                 senderUid: data["uid"].stringValue,
                 rawContent: data["content"].stringValue,
@@ -1063,6 +1092,7 @@ public final class MudGameStore {
             if chatMessages.count > 200 {
                 chatMessages.removeFirst(chatMessages.count - 200)
             }
+            saveRecentChatCache()
             unreadChatCount += 1
 
         case "map":

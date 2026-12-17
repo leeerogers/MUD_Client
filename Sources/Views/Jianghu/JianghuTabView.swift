@@ -8,6 +8,7 @@ struct JianghuTabView: View {
 
     @State private var isSceneDescExpanded: Bool = false
     @State private var isSpatialCrossVisible: Bool = true
+    @State private var isChannelBoxExpanded: Bool = true
     @State private var isShowingCompassSheet: Bool = false
     @State private var compassInitialSegment: Int = 1
     @State private var isShowingChatSheet: Bool = false
@@ -46,8 +47,10 @@ struct JianghuTabView: View {
 
             Divider()
 
-            // 单行紧凑聊天跑马灯 + 自动滚开关（随战报流上移至阅读区顶部）
-            channelTickerBar
+            // 多行可滚动「江湖传音」视窗 + 自动滚开关（随战报流置顶，点击可发言/筛选）
+            channelPreviewSection
+
+            Divider()
 
             // 核心虚拟化富文本战斗/叙事流（上移至主视野阅读区）
             combatLogStream
@@ -101,13 +104,14 @@ struct JianghuTabView: View {
     // MARK: - 1. 顶部房间标题与舆图/快行栏
 
     private var topHeaderBar: some View {
-        VStack(spacing: 0) {
+        let stripTopPad: CGFloat = topSafeInset >= 61 ? 13 : (topSafeInset >= 54 ? 11 : (topSafeInset >= 44 ? 8 : max(4, topSafeInset)))
+        let cutoutClearance: CGFloat = topSafeInset >= 44 ? max(2, topSafeInset - stripTopPad - 35) : 2
+
+        return VStack(spacing: 0) {
             InGameTimeBatteryStrip(topSafeInset: topSafeInset)
 
-            if topSafeInset >= 44 {
-                Spacer()
-                    .frame(height: max(2, topSafeInset - 38))
-            }
+            Spacer()
+                .frame(height: cutoutClearance)
 
             HStack(spacing: 8) {
                 let sealChar = store.inCombat ? "战" : (store.activityState?.sealCharacter ?? "闲")
@@ -127,7 +131,7 @@ struct JianghuTabView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(WuxiaTheme.secondaryInk)
                     }
-                    .frame(minHeight: 42)
+                    .frame(minHeight: 30)
                 }
                 .buttonStyle(.plain)
 
@@ -141,10 +145,10 @@ struct JianghuTabView: View {
                     }
                 } label: {
                     Image(systemName: isSpatialCrossVisible ? "safari.fill" : "safari")
-                        .font(.subheadline.weight(.semibold))
+                        .font(.footnote.weight(.semibold))
                         .foregroundStyle(isSpatialCrossVisible ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                        .frame(width: 38, height: 38)
-                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                        .frame(width: 31, height: 31)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
@@ -157,46 +161,49 @@ struct JianghuTabView: View {
                     Label("舆图", systemImage: "map.fill")
                         .font(WuxiaTheme.captionFont.weight(.semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
-                        .frame(minWidth: 44, minHeight: 36)
-                        .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 10))
+                        .padding(.horizontal, 9)
+                        .frame(minWidth: 42, minHeight: 31)
+                        .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 2)
+            .padding(.bottom, 3)
         }
         .background(WuxiaTheme.cardBackground)
     }
 
-    // MARK: - 2. 直观「上北下南 · 左西右东」空间方位十字九宫格 + 场景动作
+    // MARK: - 2. 直观「上北下南 · 左西右东」紧凑空间方位十字九宫格 + 场景动作
 
     private var sceneAndSpatialExitsSection: some View {
         let layout = resolveSpatialLayout()
-        return VStack(alignment: .leading, spacing: 5) {
+        let topRowHasExit = layout.nw != nil || layout.n != nil || layout.ne != nil
+        let bottomRowHasExit = layout.sw != nil || layout.s != nil || layout.se != nil
+
+        return VStack(alignment: .leading, spacing: 4) {
             if isSpatialCrossVisible && !store.roomExits.isEmpty {
-                VStack(spacing: 5) {
-                    // 第一行：西北 | ↑ 北 | 东北
-                    HStack(spacing: 6) {
-                        spatialExitCell(slot: layout.nw, cardinalWatermark: nil)
-                        spatialExitCell(slot: layout.n, cardinalWatermark: "北")
-                        spatialExitCell(slot: layout.ne, cardinalWatermark: nil)
+                VStack(spacing: 3.5) {
+                    // 第一行：西北 | ↑ 北 | 东北（整行无出口时自动压扁为 18pt 轻量方位水印）
+                    HStack(spacing: 5) {
+                        spatialExitCell(slot: layout.nw, cardinalWatermark: nil, rowHeight: topRowHasExit ? 25 : 18)
+                        spatialExitCell(slot: layout.n, cardinalWatermark: "北", rowHeight: topRowHasExit ? 25 : 18)
+                        spatialExitCell(slot: layout.ne, cardinalWatermark: nil, rowHeight: topRowHasExit ? 25 : 18)
                     }
                     // 第二行：← 西 | ● 当前所在 | 东 →
-                    HStack(spacing: 6) {
-                        spatialExitCell(slot: layout.w, cardinalWatermark: "西")
+                    HStack(spacing: 5) {
+                        spatialExitCell(slot: layout.w, cardinalWatermark: "西", rowHeight: 25)
                         centerCurrentRoomAnchor
-                        spatialExitCell(slot: layout.e, cardinalWatermark: "东")
+                        spatialExitCell(slot: layout.e, cardinalWatermark: "东", rowHeight: 25)
                     }
-                    // 第三行：西南 | ↓ 南 | 东南
-                    HStack(spacing: 6) {
-                        spatialExitCell(slot: layout.sw, cardinalWatermark: nil)
-                        spatialExitCell(slot: layout.s, cardinalWatermark: "南")
-                        spatialExitCell(slot: layout.se, cardinalWatermark: nil)
+                    // 第三行：西南 | ↓ 南 | 东南（整行无出口时自动压扁为 18pt 轻量方位水印）
+                    HStack(spacing: 5) {
+                        spatialExitCell(slot: layout.sw, cardinalWatermark: nil, rowHeight: bottomRowHasExit ? 25 : 18)
+                        spatialExitCell(slot: layout.s, cardinalWatermark: "南", rowHeight: bottomRowHasExit ? 25 : 18)
+                        spatialExitCell(slot: layout.se, cardinalWatermark: nil, rowHeight: bottomRowHasExit ? 25 : 18)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 38)
+                .padding(.vertical, 4)
             }
 
             // 额外地势出口（上楼/下楼/进入/离开）与房间内嵌交互物（石碑/牌匾/搜索等）
@@ -230,7 +237,7 @@ struct JianghuTabView: View {
                         }
                     }
                     .padding(.horizontal, 12)
-                    .padding(.bottom, 5)
+                    .padding(.bottom, 4)
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -243,25 +250,25 @@ struct JianghuTabView: View {
             WuxiaHaptics.lightTap()
             store.sendCommand("look")
         } label: {
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Circle()
                     .fill(WuxiaTheme.cinnabarRed)
-                    .frame(width: 6, height: 6)
+                    .frame(width: 5, height: 5)
                 Text(shortRoomLabel(store.roomName.isEmpty ? "当前位置" : store.roomName))
-                    .font(.system(.caption, design: .serif, weight: .bold))
+                    .font(.system(size: 12, weight: .bold, design: .serif))
                     .foregroundStyle(WuxiaTheme.bronzeGold)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             }
-            .padding(.horizontal, 6)
-            .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+            .padding(.horizontal, 5)
+            .frame(maxWidth: .infinity, minHeight: 25, maxHeight: 25)
             .background(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
                     .fill(WuxiaTheme.bronzeGold.opacity(0.11))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.9)
             )
             .contentShape(Rectangle())
         }
@@ -270,54 +277,54 @@ struct JianghuTabView: View {
     }
 
     @ViewBuilder
-    private func spatialExitCell(slot: ResolvedExitSlot?, cardinalWatermark: String?) -> some View {
+    private func spatialExitCell(slot: ResolvedExitSlot?, cardinalWatermark: String?, rowHeight: CGFloat) -> some View {
         if let slot {
             Button {
                 WuxiaHaptics.lightTap()
                 store.sendCommand("go \(slot.dirCommand)")
             } label: {
-                HStack(spacing: 3) {
+                HStack(spacing: 2.5) {
                     if !slot.arrowPrefix.isEmpty {
                         Text(slot.arrowPrefix)
-                            .font(.caption2.weight(.heavy))
+                            .font(.system(size: 10.5, weight: .heavy))
                             .foregroundStyle(WuxiaTheme.cinnabarRed)
                     }
                     Text(shortRoomLabel(slot.destination))
-                        .font(.system(.footnote, design: .default, weight: .semibold))
+                        .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WuxiaTheme.primaryInk)
                         .lineLimit(1)
                         .minimumScaleFactor(0.75)
                     if !slot.arrowSuffix.isEmpty {
                         Text(slot.arrowSuffix)
-                            .font(.caption2.weight(.heavy))
+                            .font(.system(size: 10.5, weight: .heavy))
                             .foregroundStyle(WuxiaTheme.cinnabarRed)
                     }
                 }
-                .padding(.horizontal, 6)
-                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                .padding(.horizontal, 5)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .fill(WuxiaTheme.elevatedSlotBackground)
                 )
                 .overlay(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(WuxiaTheme.hairlineBorder, lineWidth: 1)
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(WuxiaTheme.hairlineBorder, lineWidth: 0.9)
                 )
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } else if let watermark = cardinalWatermark {
             Text(watermark)
-                .font(.caption2)
+                .font(.system(size: 10))
                 .foregroundStyle(WuxiaTheme.mutedInk.opacity(0.25))
-                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .strokeBorder(WuxiaTheme.hairlineBorder.opacity(0.35), style: StrokeStyle(lineWidth: 0.8, dash: [3, 3]))
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(WuxiaTheme.hairlineBorder.opacity(0.32), style: StrokeStyle(lineWidth: 0.7, dash: [3, 3]))
                 )
         } else {
             Color.clear
-                .frame(maxWidth: .infinity, minHeight: 34, maxHeight: 34)
+                .frame(maxWidth: .infinity, minHeight: rowHeight, maxHeight: rowHeight)
         }
     }
 
@@ -417,12 +424,12 @@ struct JianghuTabView: View {
                                     .lineLimit(1)
                             }
                         }
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 6)
-                        .frame(minWidth: 108, maxWidth: 168, minHeight: 42, maxHeight: 44, alignment: .leading)
-                        .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .frame(minWidth: 104, maxWidth: 160, minHeight: 36, maxHeight: 38, alignment: .leading)
+                        .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         .overlay(
-                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
                                 .strokeBorder(isSelf ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.hairlineBorder, lineWidth: 1)
                         )
                     }
@@ -430,7 +437,7 @@ struct JianghuTabView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 5)
+            .padding(.vertical, 3)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -515,77 +522,216 @@ struct JianghuTabView: View {
         .background(WuxiaTheme.bronzeGold.opacity(0.10))
     }
 
-    // MARK: - 5. 频道单行紧凑跑马灯 + 信息流自动滚动开关
+    // MARK: - 5. 多行可滚动「江湖传音」视窗 + 信息流自动滚动开关
 
-    private var channelTickerBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                store.unreadChatCount = 0
-                isShowingChatSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "bubble.left.and.bubble.right.fill")
-                        .font(.caption2)
-                        .foregroundStyle(WuxiaTheme.bronzeGold)
+    private var channelPreviewSection: some View {
+        let recentMessages = Array(store.chatMessages.suffix(30))
 
-                    if let latest = store.chatMessages.last {
-                        Text("[\(latest.channelLabel)] \(latest.senderName)：\(MudRichText.stripAllTags(latest.rawContent))")
-                            .font(WuxiaTheme.captionFont)
-                            .foregroundStyle(WuxiaTheme.secondaryInk)
-                            .lineLimit(1)
-                    } else {
-                        Text("江湖传音 · 点击发言")
-                            .font(WuxiaTheme.captionFont)
-                            .foregroundStyle(WuxiaTheme.mutedInk)
+        return VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    WuxiaHaptics.lightTap()
+                    store.unreadChatCount = 0
+                    isShowingChatSheet = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "bubble.left.and.bubble.right.fill")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+
+                        Text("江湖传音")
+                            .font(.system(size: 11.5, weight: .bold))
+                            .foregroundStyle(WuxiaTheme.bronzeGold)
+
+                        if !isChannelBoxExpanded, let latest = recentMessages.last {
+                            let prefix = latest.senderName.isEmpty ? "" : "\(latest.senderName)："
+                            Text("[\(latest.displayTagLabel)] \(prefix)\(MudRichText.stripAllTags(latest.rawContent))")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                .lineLimit(1)
+                        } else {
+                            Text("· 点击发言 / 筛选")
+                                .font(.system(size: 11))
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .lineLimit(1)
+                        }
+
+                        if store.unreadChatCount > 0 {
+                            Text("\(min(99, store.unreadChatCount))")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(WuxiaTheme.cinnabarRed, in: Capsule())
+                        }
+
+                        Spacer(minLength: 2)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 25, maxHeight: 26)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    WuxiaHaptics.lightTap()
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        isChannelBoxExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: isChannelBoxExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .bold))
+                        Text(isChannelBoxExpanded ? "收起" : "展开")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                    .padding(.horizontal, 7)
+                    .frame(height: 21)
+                    .background(WuxiaTheme.cardBackground.opacity(0.85), in: Capsule())
+                    .overlay(Capsule().strokeBorder(WuxiaTheme.hairlineBorder, lineWidth: 0.8))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    WuxiaHaptics.lightTap()
+                    store.autoScrollLog.toggle()
+                } label: {
+                    HStack(spacing: 3) {
+                        Image(systemName: store.autoScrollLog ? "arrow.down.circle.fill" : "pause.circle.fill")
+                            .font(.system(size: 10.5, weight: .bold))
+                        Text(store.autoScrollLog ? "自动滚:开" : "自动滚:关")
+                            .font(.system(size: 11, weight: .semibold))
                             .lineLimit(1)
                     }
+                    .foregroundStyle(store.autoScrollLog ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
+                    .padding(.horizontal, 7)
+                    .frame(height: 21)
+                    .background(
+                        Capsule()
+                            .fill(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.14) : WuxiaTheme.bronzeGold.opacity(0.15))
+                    )
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.55) : WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 0.8)
+                    )
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.autoScrollLog ? "信息自动滚动已开启，点击关闭" : "信息自动滚动已关闭，点击开启")
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 2)
+            .padding(.bottom, isChannelBoxExpanded ? 1 : 2)
 
-                    Spacer(minLength: 2)
-
-                    if store.unreadChatCount > 0 {
-                        Text("\(min(99, store.unreadChatCount))")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 1)
-                            .background(WuxiaTheme.cinnabarRed, in: Capsule())
+            if isChannelBoxExpanded {
+                if recentMessages.isEmpty {
+                    Button {
+                        store.unreadChatCount = 0
+                        isShowingChatSheet = true
+                    } label: {
+                        HStack(spacing: 6) {
+                            Text("【闲聊】暂无最新江湖传音，点击此处在世界 / 门派频道发言…")
+                                .font(.system(size: 12))
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .frame(height: 26)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    ScrollViewReader { chatProxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 2.5) {
+                                ForEach(recentMessages) { msg in
+                                    miniChannelRow(msg)
+                                        .id(msg.id)
+                                }
+                                Color.clear
+                                    .frame(height: 1)
+                                    .id("__MINI_CHAT_BOTTOM__")
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 3)
+                        }
+                        .frame(height: min(62, max(26, CGFloat(min(recentMessages.count, 3)) * 19.5 + 4)))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            store.unreadChatCount = 0
+                            isShowingChatSheet = true
+                        }
+                        .onAppear {
+                            chatProxy.scrollTo("__MINI_CHAT_BOTTOM__", anchor: .bottom)
+                        }
+                        .onChange(of: recentMessages.last?.id) { _, _ in
+                            guard store.autoScrollLog else { return }
+                            withAnimation(.easeOut(duration: 0.15)) {
+                                chatProxy.scrollTo("__MINI_CHAT_BOTTOM__", anchor: .bottom)
+                            }
+                        }
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 32, maxHeight: 34)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-
-            Button {
-                WuxiaHaptics.lightTap()
-                store.autoScrollLog.toggle()
-            } label: {
-                HStack(spacing: 3) {
-                    Image(systemName: store.autoScrollLog ? "arrow.down.circle.fill" : "pause.circle.fill")
-                        .font(.system(size: 11, weight: .bold))
-                    Text(store.autoScrollLog ? "自动滚:开" : "自动滚:关")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(store.autoScrollLog ? WuxiaTheme.jadeGreen : WuxiaTheme.bronzeGold)
-                .padding(.horizontal, 8)
-                .frame(height: 24)
-                .background(
-                    Capsule()
-                        .fill(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.14) : WuxiaTheme.bronzeGold.opacity(0.15))
-                )
-                .overlay(
-                    Capsule()
-                        .strokeBorder(store.autoScrollLog ? WuxiaTheme.jadeGreen.opacity(0.55) : WuxiaTheme.bronzeGold.opacity(0.55), lineWidth: 0.8)
-                )
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(store.autoScrollLog ? "信息自动滚动已开启，点击关闭" : "信息自动滚动已关闭，点击开启")
         }
-        .padding(.horizontal, 12)
-        .frame(minHeight: 32, maxHeight: 34)
-        .background(WuxiaTheme.elevatedSlotBackground.opacity(0.65))
+        .background(WuxiaTheme.elevatedSlotBackground.opacity(0.62))
+    }
+
+    private func miniChannelRow(_ msg: MudChatMessage) -> some View {
+        let tagColor = channelBadgeTint(for: msg)
+        var composed = AttributedString("【\(msg.displayTagLabel)】")
+        composed.foregroundColor = tagColor
+        composed.font = .system(size: 12, weight: .bold)
+
+        if !msg.senderName.isEmpty {
+            var senderPart = AttributedString("\(msg.senderName)：")
+            senderPart.foregroundColor = WuxiaTheme.primaryInk
+            senderPart.font = .system(size: 12, weight: .semibold)
+            composed.append(senderPart)
+        }
+
+        let bodyPart = MudRichText.parse(
+            msg.rawContent,
+            defaultColorTag: channelDefaultColorTag(for: msg)
+        ).attributed
+        composed.append(bodyPart)
+
+        return Text(composed)
+            .font(.system(size: 12))
+            .lineSpacing(1.5)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func channelDefaultColorTag(for msg: MudChatMessage) -> String {
+        switch msg.channel {
+        case "fam": return "HIY"
+        case "tm", "tell": return msg.channelLabel == "密语" ? "HIR" : "HIG"
+        case "pty": return "HIZ"
+        case "rumor": return "HIM"
+        case "sys": return "HIR"
+        case "es": return "HIO"
+        default: return "HIC"
+        }
+    }
+
+    private func channelBadgeTint(for msg: MudChatMessage) -> Color {
+        switch msg.channel {
+        case "fam":
+            return WuxiaTheme.bronzeGold
+        case "tm", "tell":
+            return msg.channelLabel == "密语" ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen
+        case "pty":
+            return Color.purple.opacity(0.88)
+        case "rumor":
+            return Color.pink.opacity(0.88)
+        case "sys":
+            return WuxiaTheme.cinnabarRed
+        case "es":
+            return Color.orange
+        default:
+            return msg.realmLevel >= 3 ? WuxiaTheme.bronzeGold : WuxiaTheme.qiAzure
+        }
     }
 
     // MARK: - 6. 富文本战斗与剧情日志流（精确高度布局 + 可选自动滚屏开关 + 刷屏自动折叠 ×N）
