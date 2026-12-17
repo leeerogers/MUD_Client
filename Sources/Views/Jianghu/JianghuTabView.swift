@@ -883,7 +883,7 @@ struct JianghuTabView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    VStack(alignment: .trailing, spacing: 8) {
+                    VStack(alignment: .trailing, spacing: 6.5) {
                         if store.isAdmin {
                             Button {
                                 WuxiaHaptics.lightTap()
@@ -891,13 +891,13 @@ struct JianghuTabView: View {
                             } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "crown.fill")
-                                        .font(.system(size: 11, weight: .bold))
+                                        .font(.system(size: 10.5, weight: .bold))
                                     Text("GM")
                                         .font(.system(size: 12, weight: .heavy, design: .rounded))
                                 }
                                 .foregroundStyle(WuxiaTheme.bronzeGold)
                                 .padding(.horizontal, 10)
-                                .frame(height: 30)
+                                .frame(height: 28)
                                 .background(
                                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                                         .fill(WuxiaTheme.cardBackground.opacity(0.94))
@@ -921,13 +921,13 @@ struct JianghuTabView: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "wind")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 10.5, weight: .bold))
                                 Text("神行")
                                     .font(.system(size: 12, weight: .heavy, design: .rounded))
                             }
                             .foregroundStyle(WuxiaTheme.jadeGreen)
                             .padding(.horizontal, 10)
-                            .frame(height: 30)
+                            .frame(height: 28)
                             .background(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
                                     .fill(WuxiaTheme.cardBackground.opacity(0.94))
@@ -941,6 +941,74 @@ struct JianghuTabView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("打开神行快速移动")
+
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            if store.selectedTab == .social {
+                                store.selectedTab = .jianghu
+                            } else {
+                                store.selectedTab = .social
+                                store.sendCommand("relation", fromAutomation: true)
+                                store.sendCommand("team", fromAutomation: true)
+                                store.sendCommand("party load", fromAutomation: true)
+                            }
+                        } label: {
+                            let isSocialActive = store.selectedTab == .social
+                            HStack(spacing: 3) {
+                                Image(systemName: "person.2.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("社交")
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            }
+                            .foregroundStyle(isSocialActive ? Color.white : WuxiaTheme.qiAzure)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isSocialActive ? WuxiaTheme.qiAzure : WuxiaTheme.cardBackground.opacity(0.94))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(WuxiaTheme.qiAzure.opacity(0.75), lineWidth: 1)
+                            )
+                            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("打开江湖人脉社交")
+
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            if store.selectedTab == .rank {
+                                store.selectedTab = .jianghu
+                            } else {
+                                store.selectedTab = .rank
+                                store.sendCommand("stats score", fromAutomation: true)
+                            }
+                        } label: {
+                            let isRankActive = store.selectedTab == .rank
+                            HStack(spacing: 3) {
+                                Image(systemName: "trophy.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("榜单")
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            }
+                            .foregroundStyle(isRankActive ? Color.white : WuxiaTheme.cinnabarRed)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isRankActive ? WuxiaTheme.cinnabarRed : WuxiaTheme.cardBackground.opacity(0.94))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.75), lineWidth: 1)
+                            )
+                            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("打开江湖风云榜单")
                     }
                     .padding(.top, 10)
                     .padding(.trailing, 12)

@@ -8,23 +8,18 @@ struct MartialTabView: View {
         case enableSlots = 0
         case allSkills = 1
         case bookshelf = 2
-        case meridian = 3
-        case zichuang = 4
 
         var title: String {
             switch self {
             case .enableSlots: return "配招"
             case .allSkills: return "武功"
             case .bookshelf: return "书架"
-            case .meridian: return "经脉"
-            case .zichuang: return "创武"
             }
         }
     }
 
     @State private var activeSubTab: SubTab = .enableSlots
     @State private var skillPendingAbandon: MudSkillEntry?
-    @State private var isShowingShibingSheet: Bool = false
 
     private static let baseSlotLabels: [(id: String, name: String)] = [
         ("force", "基本内功"),
@@ -56,18 +51,6 @@ struct MartialTabView: View {
                         Text("上限：\(store.skillLimit)级")
                             .font(WuxiaTheme.captionFont)
                             .foregroundStyle(WuxiaTheme.bronzeGold)
-                            .padding(.trailing, 8)
-                    }
-                    Button {
-                        WuxiaHaptics.lightTap()
-                        isShowingShibingSheet = true
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "sparkles")
-                            Text("本命十兵")
-                        }
-                        .font(WuxiaTheme.captionFont.weight(.bold))
-                        .foregroundStyle(WuxiaTheme.cinnabarRed)
                     }
                 }
                 .padding(.horizontal, 16)
@@ -90,10 +73,6 @@ struct MartialTabView: View {
                         store.sendCommand("cha", fromAutomation: true)
                     case .bookshelf:
                         store.sendCommand("sbook", fromAutomation: true)
-                    case .meridian:
-                        store.sendCommand("jingmai", fromAutomation: true)
-                    case .zichuang:
-                        store.sendCommand("zichuang", fromAutomation: true)
                     }
                 }
 
@@ -106,18 +85,9 @@ struct MartialTabView: View {
                     allLearnedSkillsView
                 case .bookshelf:
                     bookshelfView
-                case .meridian:
-                    MeridianCultivationView(store: store)
-                case .zichuang:
-                    ZichuangMartialView(store: store)
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .sheet(isPresented: $isShowingShibingSheet) {
-                ShibingSoulSheet(store: store)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
             .confirmationDialog(
                 "处置武学「\(skillPendingAbandon?.plainName ?? "")」",
                 isPresented: Binding(
@@ -397,7 +367,7 @@ struct MartialTabView: View {
 
 // MARK: - 4. 大小周天二十一脉 · 四百七十九穴可视化经脉页
 
-private struct MeridianCultivationView: View {
+struct MeridianCultivationView: View {
     @Bindable var store: MudGameStore
     @State private var activeTier: Int = 1
     @State private var inspectedAcupointIndex: Int?

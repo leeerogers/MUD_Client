@@ -397,10 +397,10 @@ struct RootView: View {
     }
 }
 
-/// 底部双排十格紧凑导航壳层 + 居中圆角悬浮小窗：
-/// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击其余 9 个分页在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
-/// 第一排：江湖 · 人物 · 武学 · 坊市 · 副本
-/// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关
+/// 底部双排八格紧凑导航壳层 + 居中圆角悬浮小窗：
+/// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击底部 8 个分页或右侧「社交 / 榜单」在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
+/// 第一排：人物 · 武学 · 坊市 · 副本
+/// 第二排：历练 · 信箱 · 养成 · 机关
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
     var topSafeInset: CGFloat = 0
@@ -494,6 +494,8 @@ struct MainTabShellView: View {
             return "江湖风云榜"
         case .automation:
             return "机关挂机"
+        case .cultivation:
+            return "武道养成"
         }
     }
 
@@ -573,6 +575,8 @@ struct MainTabShellView: View {
                     LeaderboardTabView(store: store)
                 case .automation:
                     AutomationTabView(store: store)
+                case .cultivation:
+                    CultivationTabView(store: store)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -675,7 +679,6 @@ struct MainTabShellView: View {
         case .martial:
             store.sendCommand("score", fromAutomation: true)
             store.sendCommand("cha", fromAutomation: true)
-            store.sendCommand("jingmai", fromAutomation: true)
         case .market:
             store.sendCommand("shop", fromAutomation: true)
             store.sendCommand("pm list", fromAutomation: true)
@@ -697,6 +700,18 @@ struct MainTabShellView: View {
             store.sendCommand("stats score", fromAutomation: true)
         case .automation:
             break
+        case .cultivation:
+            store.sendCommand("score", fromAutomation: true)
+            switch store.activeCultivationSubTab {
+            case .meridian:
+                store.sendCommand("jingmai", fromAutomation: true)
+            case .zichuang:
+                store.sendCommand("zichuang", fromAutomation: true)
+            case .shibing:
+                let sel = store.shibingState.selectedId
+                store.sendCommand(sel.isEmpty ? "shibing" : "shibing select \(sel)", fromAutomation: true)
+                store.sendCommand("pack", fromAutomation: true)
+            }
         }
     }
 }

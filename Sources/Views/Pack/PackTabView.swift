@@ -13,7 +13,6 @@ struct PackTabView: View {
     @State private var bagFilterType: Int = -1
     @State private var selectedItemForSheet: MudPackItem?
     @State private var customForgeTarget: MudPackItem?
-    @State private var isShowingShibingSheet: Bool = false
     @State private var quickDropTarget: (item: MudPackItem, count: Int)?
 
     private var filteredBagItems: [MudPackItem] {
@@ -46,11 +45,6 @@ struct PackTabView: View {
         }
         .sheet(item: $customForgeTarget) { item in
             CustomForgeSheet(store: store, item: item)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $isShowingShibingSheet) {
-            ShibingSoulSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -95,7 +89,10 @@ struct PackTabView: View {
             HStack {
                 Button {
                     WuxiaHaptics.lightTap()
-                    isShowingShibingSheet = true
+                    store.activeCultivationSubTab = .shibing
+                    store.selectedTab = .cultivation
+                    let sel = store.shibingState.selectedId
+                    store.sendCommand(sel.isEmpty ? "shibing" : "shibing select \(sel)", fromAutomation: true)
                 } label: {
                     HStack(spacing: 3) {
                         Image(systemName: "sparkles")

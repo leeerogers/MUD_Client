@@ -9,23 +9,42 @@ public enum MudSessionStage: Equatable, Sendable {
     case inWorld
 }
 
-/// 底部双排十格紧凑导航分页（第一排：江湖/人物/武学/坊市/副本；第二排：将原门庭拆分为 历练/信箱/社交/榜单/机关 独立直达）
+/// 「养成」三大武道进阶子分页
+public enum MudCultivationSubTab: Int, CaseIterable, Identifiable, Sendable {
+    case meridian = 0
+    case zichuang = 1
+    case shibing = 2
+
+    public var id: Int { rawValue }
+
+    public var title: String {
+        switch self {
+        case .meridian: return "经脉"
+        case .zichuang: return "自创武功"
+        case .shibing: return "本命十兵"
+        }
+    }
+}
+
+/// 底部双排八格紧凑导航分页（底层常驻「江湖」主屏；社交与榜单移至主屏右侧神行下方；新增「养成」整合经脉/自创武功/本命十兵）
 public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
-    // 第一排
+    // 主屏常驻态（不展示在底部菜单栏）
     case jianghu = 0
+    // 第一排（4 格：人物 · 武学 · 坊市 · 副本）
     case characterPack = 1
     case martial = 2
     case market = 3
     case realms = 4
-    // 第二排（原门庭五大分类独立平铺）
+    // 第二排（4 格：历练 · 信箱 · 养成 · 机关）
     case tasks = 5
     case mail = 6
     case social = 7
     case rank = 8
     case automation = 9
+    case cultivation = 10
 
-    public static let topRow: [MudMainTab] = [.jianghu, .characterPack, .martial, .market, .realms]
-    public static let bottomRow: [MudMainTab] = [.tasks, .mail, .social, .rank, .automation]
+    public static let topRow: [MudMainTab] = [.characterPack, .martial, .market, .realms]
+    public static let bottomRow: [MudMainTab] = [.tasks, .mail, .cultivation, .automation]
 
     public var id: Int { rawValue }
 
@@ -41,6 +60,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .social: return "社交"
         case .rank: return "榜单"
         case .automation: return "机关"
+        case .cultivation: return "养成"
         }
     }
 
@@ -56,6 +76,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .social: return "person.2"
         case .rank: return "trophy"
         case .automation: return "gearshape.2"
+        case .cultivation: return "sparkles"
         }
     }
 }
@@ -98,6 +119,7 @@ public final class MudGameStore {
     public var connectionPhase: MudConnectionPhase = .disconnected
     public var sessionStage: MudSessionStage = .unauthenticated
     public var selectedTab: MudMainTab = .jianghu
+    public var activeCultivationSubTab: MudCultivationSubTab = .meridian
 
     public var activeUsername: String = ""
     public var activeCertU: String = ""
@@ -586,6 +608,15 @@ public final class MudGameStore {
             sendCommand("tasks", fromAutomation: true)
         case .mail:
             sendCommand("message", fromAutomation: true)
+        case .cultivation:
+            switch activeCultivationSubTab {
+            case .meridian:
+                sendCommand("jingmai", fromAutomation: true)
+            case .zichuang:
+                sendCommand("zichuang", fromAutomation: true)
+            case .shibing:
+                sendCommand("shibing", fromAutomation: true)
+            }
         default:
             break
         }
@@ -3205,6 +3236,7 @@ public final class MudGameStore {
         meridianState = MudMeridianState()
         shibingState = MudShibingState()
         zichuangState = MudZichuangState()
+        activeCultivationSubTab = .meridian
     }
 
     // MARK: - 神行快速移动与特殊地点校验
