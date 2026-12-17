@@ -557,18 +557,48 @@ struct MarketTabView: View {
     }
 
     private var auctionContentView: some View {
-        VStack(spacing: 0) {
+        let paimaiSummary = store.mailSummaries.first(where: { $0.id == "paimai" })
+        let paimaiUnclaimed = paimaiSummary?.unclaimedCount ?? 0
+
+        return VStack(spacing: 0) {
             HStack {
                 Text("银两：\(MudCurrencyFormatter.formatCopper(store.copperMoney))")
                     .font(WuxiaTheme.captionFont.weight(.semibold))
                     .foregroundStyle(WuxiaTheme.bronzeGold)
                 Spacer()
-                Text("最后3分钟竞价自动顺延")
+                Text("最后3分钟竞价顺延 · 成交发往信箱")
                     .font(.caption2)
                     .foregroundStyle(WuxiaTheme.mutedInk)
             }
             .padding(.horizontal, 16)
-            .padding(.vertical, 7)
+            .padding(.top, 7)
+            .padding(.bottom, 5)
+
+            HStack(spacing: 8) {
+                Image(systemName: paimaiUnclaimed > 0 ? "envelope.badge.fill" : "envelope")
+                    .font(.caption)
+                    .foregroundStyle(paimaiUnclaimed > 0 ? WuxiaTheme.bronzeGold : WuxiaTheme.secondaryInk)
+                Text(paimaiUnclaimed > 0 ? "有 \(paimaiUnclaimed) 件拍得珍品已在信箱候领" : "竞拍成交物品将由飞鸽送至「信箱」查收")
+                    .font(.caption2.weight(paimaiUnclaimed > 0 ? .semibold : .regular))
+                    .foregroundStyle(paimaiUnclaimed > 0 ? WuxiaTheme.bronzeGold : WuxiaTheme.secondaryInk)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                WuxiaActionChip(
+                    paimaiUnclaimed > 0 ? "前往信箱(\(paimaiUnclaimed))" : "前往信箱",
+                    systemImage: "envelope.open",
+                    style: paimaiUnclaimed > 0 ? .gold : .secondary
+                ) {
+                    let hasPaimai = (paimaiSummary != nil)
+                    store.selectedMailSenderId = hasPaimai ? "paimai" : nil
+                    store.selectedTab = .mail
+                    store.sendCommand("message", fromAutomation: true)
+                    if hasPaimai {
+                        store.sendCommand("message paimai", fromAutomation: true)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
 
             if let notice = store.auctionNotice {
                 HStack(spacing: 6) {

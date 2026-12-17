@@ -287,49 +287,67 @@ struct TasksTabView: View {
 struct MailTabView: View {
     @Bindable var store: MudGameStore
 
+    private var totalUnclaimedAttachments: Int {
+        store.mailSummaries.reduce(0) { $0 + $1.unclaimedCount }
+    }
+
     var body: some View {
         ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let senderId = store.selectedMailSenderId {
+                        let senderTitle = store.mailSummaries.first(where: { $0.id == senderId })?.senderName ?? "飞鸽书信"
+                        let threadUnclaimed = store.selectedMailThread.filter { !$0.attachmentNames.isEmpty && !$0.isReceived }.count
                         WuxiaCard(padding: 12) {
                             VStack(alignment: .leading, spacing: 10) {
-                                HStack {
+                                HStack(spacing: 8) {
                                     WuxiaActionChip("返回列表", systemImage: "chevron.left", style: .secondary) {
                                         store.selectedMailSenderId = nil
+                                        store.sendCommand("message", fromAutomation: true)
                                     }
+                                    Text(senderTitle)
+                                        .font(WuxiaTheme.sectionSerifFont)
+                                        .foregroundStyle(WuxiaTheme.primaryInk)
+                                        .lineLimit(1)
                                     Spacer()
-                                    if senderId != "notice" {
-                                        WuxiaActionChip("一键全领附件", style: .primary) {
+                                    if senderId != "notice" && threadUnclaimed > 0 {
+                                        WuxiaActionChip("一键全领(\(threadUnclaimed))", style: .primary) {
                                             store.sendCommand("receive \(senderId)")
                                         }
                                     }
                                 }
 
-                                ForEach(store.selectedMailThread) { item in
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(item.timeText)
-                                            .font(.caption2)
-                                            .foregroundStyle(WuxiaTheme.mutedInk)
-                                        Text(MudRichText.parse(item.rawContent).attributed)
-                                            .font(WuxiaTheme.logBodyFont)
-                                        if !item.attachmentNames.isEmpty {
-                                            HStack {
-                                                Text("附件：\(item.attachmentNames.joined(separator: "、"))")
-                                                    .font(WuxiaTheme.captionFont)
-                                                    .foregroundStyle(WuxiaTheme.bronzeGold)
-                                                Spacer()
-                                                if item.isReceived {
-                                                    Text("已查收")
-                                                        .font(.caption2)
-                                                        .foregroundStyle(WuxiaTheme.jadeGreen)
-                                                } else {
-                                                    WuxiaActionChip("查收", style: .gold) {
-                                                        store.sendCommand("receive \(senderId) \(item.index)")
+                                if store.selectedMailThread.isEmpty {
+                                    Text("正在展信查阅…")
+                                        .font(WuxiaTheme.captionFont)
+                                        .foregroundStyle(WuxiaTheme.mutedInk)
+                                        .padding(.vertical, 16)
+                                } else {
+                                    ForEach(store.selectedMailThread) { item in
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text(item.timeText)
+                                                .font(.caption2)
+                                                .foregroundStyle(WuxiaTheme.mutedInk)
+                                            Text(MudRichText.parse(item.rawContent).attributed)
+                                                .font(WuxiaTheme.logBodyFont)
+                                            if !item.attachmentNames.isEmpty {
+                                                HStack {
+                                                    Text("附件：\(item.attachmentNames.joined(separator: "、"))")
+                                                        .font(WuxiaTheme.captionFont)
+                                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                                    Spacer()
+                                                    if item.isReceived {
+                                                        Text("已查收")
+                                                            .font(.caption2)
+                                                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                                                    } else {
+                                                        WuxiaActionChip("查收", style: .gold) {
+                                                            store.sendCommand("receive \(senderId) \(item.index)")
+                                                        }
                                                     }
                                                 }
                                             }
+                                            Divider()
                                         }
-                                        Divider()
                                     }
                                 }
                             }
@@ -343,9 +361,14 @@ struct MailTabView: View {
                                 .padding(.top, 48)
                         } else {
                             if store.mailSummaries.contains(where: { $0.id != "notice" }) {
-                                HStack {
+                                HStack(spacing: 8) {
+                                    if totalUnclaimedAttachments > 0 {
+                                        WuxiaActionChip("一键全领附件(\(totalUnclaimedAttachments))", systemImage: "tray.and.arrow.down.fill", style: .primary) {
+                                            store.sendCommand("receive")
+                                        }
+                                    }
                                     Spacer()
-                                    WuxiaActionChip("清理无附件书信", systemImage: "trash", style: .secondary) {
+                                    WuxiaActionChip("清理已读/无附件", systemImage: "trash", style: .secondary) {
                                         store.sendCommand("message delete_all")
                                     }
                                 }
@@ -354,9 +377,20 @@ struct MailTabView: View {
                                 WuxiaCard(padding: 11) {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 3) {
-                                            HStack {
+                                            HStack(spacing: 6) {
                                                 Text(mail.senderName)
                                                     .font(WuxiaTheme.sectionSerifFont)
+                                                if mail.unclaimedCount > 0 {
+                                                    Text("待领 ×\(mail.unclaimedCount)")
+                                                        .font(.system(size: 10.5, weight: .bold))
+                                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                                        .padding(.horizontal, 6)
+                                                        .padding(.vertical, 2)
+                                                        .background(
+                                                            WuxiaTheme.bronzeGold.opacity(0.16),
+                                                            in: Capsule()
+                                                        )
+                                                }
                                                 Spacer()
                                                 Text(mail.timeText)
                                                     .font(.caption2)
@@ -367,8 +401,7 @@ struct MailTabView: View {
                                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                                                 .lineLimit(2)
                                         }
-                                        WuxiaActionChip("拆阅", style: .primary) {
-                                            store.unreadMailCount = max(0, store.unreadMailCount - 1)
+                                        WuxiaActionChip("拆阅", style: mail.unclaimedCount > 0 ? .gold : .primary) {
                                             store.sendCommand("message \(mail.id)")
                                         }
                                         if mail.id != "notice" {
@@ -390,6 +423,12 @@ struct MailTabView: View {
                 .padding(14)
         }
         .background(WuxiaTheme.canvasBackground)
+        .onAppear {
+            store.sendCommand("message", fromAutomation: true)
+            if let sid = store.selectedMailSenderId {
+                store.sendCommand("message \(sid)", fromAutomation: true)
+            }
+        }
     }
 }
 

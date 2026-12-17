@@ -612,6 +612,21 @@ public struct MudMailSummary: Identifiable, Equatable, Sendable {
     public var senderName: String
     public var latestContent: String
     public var timeText: String
+    public var unclaimedCount: Int
+
+    public init(
+        id: String,
+        senderName: String,
+        latestContent: String,
+        timeText: String,
+        unclaimedCount: Int = 0
+    ) {
+        self.id = id
+        self.senderName = senderName
+        self.latestContent = latestContent
+        self.timeText = timeText
+        self.unclaimedCount = unclaimedCount
+    }
 }
 
 public struct MudMailDetailItem: Identifiable, Equatable, Sendable {

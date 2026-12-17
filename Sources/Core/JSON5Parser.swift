@@ -93,10 +93,10 @@ public enum MudJSONValue: Sendable, Equatable {
         case let .int(i): return i != 0
         case let .double(d): return d != 0
         case let .string(s):
-            let lower = s.lowercased()
+            let lower = s.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
             if lower == "true" || lower == "1" { return true }
             if lower == "false" || lower == "0" || lower.isEmpty { return false }
-            return true
+            return nil
         default:
             return nil
         }

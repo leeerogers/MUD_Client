@@ -654,7 +654,7 @@ struct MainTabShellView: View {
         case .tasks:
             return store.hasUnreadEventBadge || store.tasks.contains(where: { $0.state == 2 })
         case .mail:
-            return store.unreadMailCount > 0
+            return store.unreadMailCount > 0 || store.mailSummaries.contains(where: { $0.unclaimedCount > 0 })
         default:
             return false
         }
@@ -682,6 +682,9 @@ struct MainTabShellView: View {
             store.sendCommand("events", fromAutomation: true)
         case .mail:
             store.sendCommand("message", fromAutomation: true)
+            if let sid = store.selectedMailSenderId {
+                store.sendCommand("message \(sid)", fromAutomation: true)
+            }
         case .social:
             store.sendCommand("relation", fromAutomation: true)
             store.sendCommand("team", fromAutomation: true)

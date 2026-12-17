@@ -790,11 +790,12 @@ public final class MudGameStore {
             sessionStage = .inWorld
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
             MudBackgroundKeepAlive.shared.updatePersistentState(shouldKeepAlive: keepBackgroundOnline)
-            // 初始化/重连拉取动作栏、背包、属性与已学武功
+            // 初始化/重连拉取动作栏、背包、属性、已学武功与飞鸽信箱摘要
             sendCommand("actions", fromAutomation: true)
             sendCommand("pack", fromAutomation: true)
             sendCommand("score", fromAutomation: true)
             sendCommand("cha", fromAutomation: true)
+            sendCommand("message", fromAutomation: true)
 
         case "loginerror":
             let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
@@ -2017,20 +2018,21 @@ public final class MudGameStore {
         if let unread = data["unRead"].int {
             unreadMailCount = unread
         }
-        if data["clear"].bool == true {
-            mailSummaries.removeAll { $0.id != "notice" }
-            if selectedMailSenderId != nil && selectedMailSenderId != "notice" {
-                selectedMailSenderId = nil
-                selectedMailThread = []
-            }
-            return
-        } else if case let .string(clearedSender) = data["clear"], !clearedSender.isEmpty {
+        var didHandleClear = false
+        if case let .string(clearedSender) = data["clear"], !clearedSender.isEmpty {
             mailSummaries.removeAll { $0.id == clearedSender }
             if selectedMailSenderId == clearedSender {
                 selectedMailSenderId = nil
                 selectedMailThread = []
             }
-            return
+            didHandleClear = true
+        } else if case .bool(true) = data["clear"] {
+            mailSummaries.removeAll { $0.id != "notice" }
+            if selectedMailSenderId != nil && selectedMailSenderId != "notice" {
+                selectedMailSenderId = nil
+                selectedMailThread = []
+            }
+            didHandleClear = true
         }
         if let list = data["messages"].array {
             mailSummaries = list.map {
@@ -2038,18 +2040,39 @@ public final class MudGameStore {
                     id: $0["id"].stringValue,
                     senderName: MudRichText.stripAllTags($0["name"].stringValue),
                     latestContent: MudRichText.stripAllTags($0["content"].stringValue),
-                    timeText: Self.formatMailTimestamp($0["time"])
+                    timeText: Self.formatMailTimestamp($0["time"]),
+                    unclaimedCount: max(0, $0["unclaimed"].intValue)
                 )
             }
+            let totalUnclaimed = mailSummaries.reduce(0) { $0 + $1.unclaimedCount }
+            if selectedTab == .mail {
+                unreadMailCount = totalUnclaimed
+            } else {
+                unreadMailCount = max(unreadMailCount, totalUnclaimed)
+            }
+            if let sid = selectedMailSenderId, !mailSummaries.contains(where: { $0.id == sid }) {
+                selectedMailSenderId = nil
+                selectedMailThread = []
+            }
+        } else if didHandleClear {
+            // 若旧包仅下发 clear 而未携带最新 messages，静默补拉一次完整信箱列表，防止其余发件人丢失
+            let totalUnclaimed = mailSummaries.reduce(0) { $0 + $1.unclaimedCount }
+            unreadMailCount = (selectedTab == .mail) ? totalUnclaimed : max(unreadMailCount, totalUnclaimed)
+            sendCommand("message", fromAutomation: true)
+            return
         }
         if let push = data["message"].object {
             let senderId = push["id"]?.stringValue ?? "system"
             let rawContent = push["content"]?.stringValue ?? ""
+            let hasAttach = !(push["attach"]?.array ?? []).isEmpty
+            let prevUnclaimed = mailSummaries.first(where: { $0.id == senderId })?.unclaimedCount ?? 0
+            let hadLoadedSummaries = !mailSummaries.isEmpty
             let summary = MudMailSummary(
                 id: senderId,
                 senderName: MudRichText.stripAllTags(push["name"]?.stringValue ?? "系统飞鸽"),
                 latestContent: MudRichText.stripAllTags(rawContent),
-                timeText: Self.formatMailTimestamp(push["time"])
+                timeText: Self.formatMailTimestamp(push["time"]),
+                unclaimedCount: prevUnclaimed + (hasAttach ? 1 : 0)
             )
             mailSummaries.removeAll { $0.id == senderId }
             mailSummaries.insert(summary, at: 0)
@@ -2057,16 +2080,22 @@ public final class MudGameStore {
             if senderId == "notice" && !rawContent.isEmpty {
                 appendLogFrame("<HIY>【全服公告】\(rawContent)</HIY>")
             }
+            if !hadLoadedSummaries {
+                sendCommand("message", fromAutomation: true)
+            }
             if selectedMailSenderId == senderId {
                 sendCommand("message \(senderId)", fromAutomation: true)
             }
         }
-        if let threadItems = data["items"].array, let senderId = data["id"].string {
+        if let threadItems = data["items"].array,
+           let senderId = data["id"].string,
+           senderId != "delete",
+           senderId != "delete_all" {
             selectedMailSenderId = senderId
-            selectedMailThread = threadItems.map { item in
+            selectedMailThread = threadItems.enumerated().map { offset, item in
                 let attaches = (item["attach"].array ?? []).map { MudRichText.stripAllTags($0["name"].stringValue) }
                 return MudMailDetailItem(
-                    index: item["index"].intValue,
+                    index: item["index"].int ?? offset,
                     rawContent: item["content"].stringValue,
                     timeText: Self.formatMailTimestamp(item["time"]),
                     attachmentNames: attaches,
@@ -2086,7 +2115,19 @@ public final class MudGameStore {
                     }
                 }
             }
+            if let sumIdx = mailSummaries.firstIndex(where: { $0.id == recSender }) {
+                if data["index"].int != nil {
+                    mailSummaries[sumIdx].unclaimedCount = max(0, mailSummaries[sumIdx].unclaimedCount - 1)
+                } else {
+                    mailSummaries[sumIdx].unclaimedCount = 0
+                }
+            }
+            unreadMailCount = max(0, mailSummaries.reduce(0) { $0 + $1.unclaimedCount })
             sendCommand("pack", fromAutomation: true)
+            sendCommand("message", fromAutomation: true)
+            if selectedMailSenderId == recSender {
+                sendCommand("message \(recSender)", fromAutomation: true)
+            }
             requestThrottledScoreSync(force: false)
         }
     }
