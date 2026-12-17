@@ -33,26 +33,39 @@ struct JianghuTabView: View {
         VStack(spacing: 0) {
             topHeaderBar
 
+            if isSceneDescExpanded && !store.roomRawDesc.isEmpty {
+                Divider()
+                Text(MudRichText.parse(store.roomRawDesc).attributed)
+                    .font(WuxiaTheme.subheadlineFont)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(WuxiaTheme.cardBackground.opacity(0.96))
+            }
+
             Divider()
 
-            // 可折叠房间文字描述 + 直观「上北下南·左西右东」空间方位格 + 场景交互芯片
-            sceneAndSpatialExitsSection
+            // 单行紧凑聊天跑马灯 + 自动滚开关（随战报流上移至阅读区顶部）
+            channelTickerBar
 
-            // 房间内 NPC / 怪物 / 玩家横向卡片条（严格锁定单行高度）
-            if !store.roomEntities.isEmpty {
-                roomEntitiesStrip
-            }
+            // 核心虚拟化富文本战斗/叙事流（上移至主视野阅读区）
+            combatLogStream
+
+            Divider()
 
             // 正在打坐/疗伤/挖矿/练习时的状态控制胶囊条
             if let act = store.activityState {
                 activityBanner(act)
             }
 
-            // 单行紧凑聊天跑马灯
-            channelTickerBar
+            // 直观「上北下南·左西右东」空间方位格 + 场景交互芯片（下移至单手拇指操控区）
+            sceneAndSpatialExitsSection
 
-            // 核心虚拟化富文本战斗/叙事流
-            combatLogStream
+            // 房间内 NPC / 怪物 / 玩家横向卡片条（严格锁定单行高度，紧贴拇指区）
+            if !store.roomEntities.isEmpty {
+                roomEntitiesStrip
+            }
 
             // 底部单手拇指操作坞：单行紧凑招式栏 + 气血内力 + 手动指令框
             bottomThumbCombatDock
@@ -161,14 +174,6 @@ struct JianghuTabView: View {
     private var sceneAndSpatialExitsSection: some View {
         let layout = resolveSpatialLayout()
         return VStack(alignment: .leading, spacing: 5) {
-            if isSceneDescExpanded && !store.roomRawDesc.isEmpty {
-                Text(MudRichText.parse(store.roomRawDesc).attributed)
-                    .font(WuxiaTheme.subheadlineFont)
-                    .lineSpacing(3)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 6)
-            }
-
             if isSpatialCrossVisible && !store.roomExits.isEmpty {
                 VStack(spacing: 5) {
                     // 第一行：西北 | ↑ 北 | 东北
