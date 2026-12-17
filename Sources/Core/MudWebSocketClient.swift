@@ -1,4 +1,5 @@
 import Foundation
+import Network
 
 /// 原生 WebSocket 连接状态
 public enum MudConnectionPhase: Equatable, Sendable {
@@ -23,6 +24,8 @@ public final class MudWebSocketClient {
     private var receiveTask: Task<Void, Never>?
     private var pingTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
+    private var pathMonitor: NWPathMonitor?
+    private var lastNetworkSignature: String = ""
 
     private var targetURL: URL?
     private var authU: String = ""
@@ -40,7 +43,9 @@ public final class MudWebSocketClient {
         }
     }
 
-    public init() {}
+    public init() {
+        startNetworkPathMonitor()
+    }
 
     public func connect(
         url: URL,
@@ -71,13 +76,13 @@ public final class MudWebSocketClient {
         phase = .disconnected
     }
 
-    /// App 从后台切回前台时立即检查（内置 2.0s 半开死连接超时看门狗，存活则触发前台状态刷新，失联则秒级热重连）
+    /// App 从后台切回前台或发生网络切换时立即检查（0.75s 快速半开死连接探测，存活则同步状态，失联则秒级无感热重连）
     public func resumeIfNeeded() {
         guard !manualDisconnect, targetURL != nil, !authU.isEmpty, !authP.isEmpty else { return }
         if let task = webSocketTask, task.state == .running, phase == .connected {
             var resolved = false
             let watchdog = Task { @MainActor [weak self] in
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                try? await Task.sleep(nanoseconds: 750_000_000)
                 guard !Task.isCancelled, !resolved else { return }
                 resolved = true
                 self?.scheduleReconnect(immediate: true)
@@ -97,6 +102,30 @@ public final class MudWebSocketClient {
         } else {
             scheduleReconnect(immediate: true)
         }
+    }
+
+    private func startNetworkPathMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let sig: String
+            if path.status == .satisfied {
+                sig = path.availableInterfaces.map { "\($0.type):\($0.name)" }.joined(separator: "|")
+            } else {
+                sig = "unsatisfied"
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                let prev = self.lastNetworkSignature
+                self.lastNetworkSignature = sig
+                guard !prev.isEmpty, prev != sig, sig != "unsatisfied", !self.manualDisconnect, self.targetURL != nil else {
+                    return
+                }
+                // Wi-Fi <-> 蜂窝移动网络切换时主动即时自愈，无需等 20s 心跳超时
+                self.resumeIfNeeded()
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "com.wushenmud.netpath"))
+        self.pathMonitor = monitor
     }
 
     public func send(_ command: String) {

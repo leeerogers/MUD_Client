@@ -133,8 +133,8 @@ struct RootView: View {
                         .allowsHitTesting(false)
                 }
 
-                // 断线自动热重连顶部悬浮胶囊
-                if case let .reconnecting(attempt) = store.connectionPhase, store.sessionStage != .unauthenticated {
+                // 断线自动热重连顶部悬浮胶囊（首次毫秒级静默闪连不弹提示，仅多次重试时展示）
+                if case let .reconnecting(attempt) = store.connectionPhase, attempt >= 2, store.sessionStage != .unauthenticated {
                     HStack(spacing: 8) {
                         ProgressView()
                             .controlSize(.small)

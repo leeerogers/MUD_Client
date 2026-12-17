@@ -18,8 +18,15 @@ struct WuShenMudApp: App {
                 })
         }
         .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
+            switch newPhase {
+            case .active:
                 store.handleSceneBecameActive()
+            case .inactive:
+                store.handleSceneWillResignActive()
+            case .background:
+                store.handleSceneDidEnterBackground()
+            @unknown default:
+                break
             }
         }
     }

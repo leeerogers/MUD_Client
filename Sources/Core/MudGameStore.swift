@@ -73,6 +73,7 @@ public final class MudGameStore {
     private let profilesKey = "wushen_server_profiles_v2"
     private let selectedProfileKey = "wushen_selected_profile_id_v2"
     private let keepAwakeKey = "wushen_keep_screen_awake_v1"
+    private let keepBackgroundKey = "wushen_keep_background_online_v1"
     private let autoScrollLogKey = "wushen_auto_scroll_log_v1"
     private let recentChatKeyPrefix = "wushen_recent_chat_v1_"
     private let maxLogCapacity = 300
@@ -127,6 +128,14 @@ public final class MudGameStore {
         didSet {
             UserDefaults.standard.set(keepScreenAwake, forKey: keepAwakeKey)
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
+        }
+    }
+    public var keepBackgroundOnline: Bool = true {
+        didSet {
+            UserDefaults.standard.set(keepBackgroundOnline, forKey: keepBackgroundKey)
+            MudBackgroundKeepAlive.shared.updatePersistentState(
+                shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+            )
         }
     }
 
@@ -292,6 +301,9 @@ public final class MudGameStore {
         savedAccounts = KeychainVault.loadAccounts()
         if UserDefaults.standard.object(forKey: keepAwakeKey) != nil {
             keepScreenAwake = UserDefaults.standard.bool(forKey: keepAwakeKey)
+        }
+        if UserDefaults.standard.object(forKey: keepBackgroundKey) != nil {
+            keepBackgroundOnline = UserDefaults.standard.bool(forKey: keepBackgroundKey)
         }
         if UserDefaults.standard.object(forKey: autoScrollLogKey) != nil {
             autoScrollLog = UserDefaults.standard.bool(forKey: autoScrollLogKey)
@@ -517,10 +529,26 @@ public final class MudGameStore {
         resetRuntimeWorldState()
         UIApplication.shared.isIdleTimerDisabled = false
         sessionStage = .unauthenticated
+        MudBackgroundKeepAlive.shared.updatePersistentState(shouldKeepAlive: false)
+    }
+
+    public func handleSceneWillResignActive() {
+        MudBackgroundKeepAlive.shared.handleWillResignActive(
+            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+        )
+    }
+
+    public func handleSceneDidEnterBackground() {
+        MudBackgroundKeepAlive.shared.handleDidEnterBackground(
+            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+        )
     }
 
     public func handleSceneBecameActive() {
         UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
+        MudBackgroundKeepAlive.shared.handleDidBecomeActive(
+            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+        )
         pruneExpiredBuffs()
         if sessionStage != .unauthenticated {
             wsClient.resumeIfNeeded()
@@ -750,6 +778,7 @@ public final class MudGameStore {
             wsClient.bindActiveRoleForHotRelogin(playerId)
             sessionStage = .inWorld
             UIApplication.shared.isIdleTimerDisabled = keepScreenAwake
+            MudBackgroundKeepAlive.shared.updatePersistentState(shouldKeepAlive: keepBackgroundOnline)
             // 初始化/重连拉取动作栏、背包、属性与已学武功
             sendCommand("actions", fromAutomation: true)
             sendCommand("pack", fromAutomation: true)

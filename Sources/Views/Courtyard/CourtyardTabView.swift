@@ -926,6 +926,10 @@ struct AutomationTabView: View {
                 Text("挂机护航与账号管理")
                     .font(WuxiaTheme.sectionSerifFont)
 
+                Toggle("后台常驻不断线（切后台/锁屏静音保活）", isOn: $store.keepBackgroundOnline)
+                    .font(WuxiaTheme.subheadlineFont)
+                    .tint(WuxiaTheme.cinnabarRed)
+
                 Toggle("挂机屏幕常亮（防 iOS 自动锁屏断流）", isOn: $store.keepScreenAwake)
                     .font(WuxiaTheme.subheadlineFont)
                     .tint(WuxiaTheme.cinnabarRed)
