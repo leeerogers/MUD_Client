@@ -139,7 +139,7 @@ public enum WuxiaTheme {
                 return dark
                     ? UIColor(red: 0.33, green: 0.83, blue: 0.94, alpha: 1.0)
                     : UIColor(red: 0.04, green: 0.42, blue: 0.56, alpha: 1.0)
-            case "HIY", "YEL", "HIJ":
+            case "HIY", "YEL", "HIJ", "YELLOW":
                 return dark
                     ? UIColor(red: 0.96, green: 0.79, blue: 0.33, alpha: 1.0)
                     : UIColor(red: 0.55, green: 0.36, blue: 0.02, alpha: 1.0)

@@ -198,9 +198,8 @@ struct VendorShopSheet: View {
     }
 
     private func priceText(_ price: Int) -> String {
-        if let hint = store.vendorCurrencyHint {
-            if hint.contains("军功") { return "\(price) 军功" }
-            if hint.contains("功绩") { return "\(price) 功绩" }
+        if let unit = store.vendorCurrencyUnit, !unit.isEmpty {
+            return "\(price) \(unit)"
         }
         return MudCurrencyFormatter.formatCopper(price)
     }
@@ -315,12 +314,14 @@ struct MasterTeachingSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack {
-                        Text("可用潜能：\(store.myScore.pot)")
+                        let shownPot = isFollowerMode ? store.masterSheetPot : store.myScore.pot
+                        let shownLimit = (isFollowerMode && store.masterSheetSkillLimit > 0) ? store.masterSheetSkillLimit : store.skillLimit
+                        Text("\(isFollowerMode ? "随从潜能" : "可用潜能")：\(shownPot)")
                             .font(WuxiaTheme.captionFont.weight(.semibold))
                             .foregroundStyle(WuxiaTheme.bronzeGold)
                         Spacer()
-                        if store.skillLimit > 0 {
-                            Text("当前等级上限：\(store.skillLimit)")
+                        if shownLimit > 0 {
+                            Text("当前等级上限：\(shownLimit)")
                                 .font(WuxiaTheme.captionFont)
                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                         }

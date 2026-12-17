@@ -202,11 +202,12 @@ struct CompassAndMapSheet: View {
                         for node in store.areaMapNodes {
                             let origin = pointFor(node)
                             for ex in node.exits {
+                                let mult = max(1, ex.compactMap { $0.wholeNumberValue }.first ?? 1)
                                 var dx = 0, dy = 0
-                                if ex.contains("e") { dx += 1 }
-                                if ex.contains("w") { dx -= 1 }
-                                if ex.contains("s") { dy += 1 }
-                                if ex.contains("n") { dy -= 1 }
+                                if ex.contains("e") { dx += mult }
+                                if ex.contains("w") { dx -= mult }
+                                if ex.contains("s") { dy += mult }
+                                if ex.contains("n") { dy -= mult }
                                 if dx != 0 || dy != 0 {
                                     var path = Path()
                                     path.move(to: origin)
@@ -219,7 +220,7 @@ struct CompassAndMapSheet: View {
                         // 绘制房间节点块与名称
                         for node in store.areaMapNodes {
                             let center = pointFor(node)
-                            let isCurrent = node.plainName == store.roomName
+                            let isCurrent = (!node.id.isEmpty && node.id == store.roomPath) || (node.id.isEmpty && node.plainName == store.roomName)
                             let rect = CGRect(x: center.x - 42 * mapZoom, y: center.y - 18 * mapZoom, width: 84 * mapZoom, height: 36 * mapZoom)
                             let rounded = Path(roundedRect: rect, cornerRadius: 8)
                             context.fill(rounded, with: .color(isCurrent ? WuxiaTheme.cinnabarRed : WuxiaTheme.cardBackground))
@@ -238,7 +239,6 @@ struct CompassAndMapSheet: View {
     }
 
     private func requestCurrentAreaMap() {
-        let prefix = store.roomPath.split(separator: "/").first.map(String.init) ?? "yz"
-        store.sendCommand("map \(prefix)", fromAutomation: true)
+        store.sendCommand("map here", fromAutomation: true)
     }
 }

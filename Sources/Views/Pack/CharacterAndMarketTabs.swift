@@ -79,8 +79,10 @@ struct CharacterPackTabView: View {
                     case .score:
                         store.sendCommand("score", fromAutomation: true)
                         store.sendCommand("score2", fromAutomation: true)
+                        store.sendCommand("score title", fromAutomation: true)
                     case .warehouse:
-                        store.sendCommand("store", fromAutomation: true)
+                        let cmd = store.warehouseMaxCount > 200 ? "store \(store.warehouseCategory)" : "store"
+                        store.sendCommand(cmd, fromAutomation: true)
                     }
                 }
 
@@ -185,17 +187,28 @@ struct CharacterPackTabView: View {
                         Text("随从面板").tag(true)
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: showFollowerScore) { _, isFlw in
+                        if isFlw, let fid = store.followerScore?.id, !fid.isEmpty {
+                            store.sendCommand("score \(fid)", fromAutomation: true)
+                            store.sendCommand("score2 \(fid)", fromAutomation: true)
+                        } else {
+                            store.sendCommand("score", fromAutomation: true)
+                            store.sendCommand("score2", fromAutomation: true)
+                            store.sendCommand("score title", fromAutomation: true)
+                        }
+                    }
                 }
 
                 WuxiaCard(padding: 12) {
                     VStack(alignment: .leading, spacing: 8) {
+                        let realmLabel = sc.levelTitle.isEmpty ? WuxiaTheme.realmName(for: sc.level) : sc.levelTitle
                         HStack {
                             SealStatusBadge(String(sc.name.isEmpty ? "侠" : sc.name.prefix(1)))
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(sc.name.isEmpty ? store.playerName : sc.name)
                                     .font(WuxiaTheme.titleSerifFont)
                                     .foregroundStyle(WuxiaTheme.primaryInk)
-                                Text("\(WuxiaTheme.realmName(for: sc.level)) · \(sc.family) · 师承 \(sc.master)")
+                                Text("\(realmLabel) · \(sc.family) · 师承 \(sc.master)")
                                     .font(WuxiaTheme.captionFont)
                                     .foregroundStyle(WuxiaTheme.bronzeGold)
                             }
@@ -206,9 +219,14 @@ struct CharacterPackTabView: View {
                                 }
                             }
                             WuxiaActionChip("刷新", style: .secondary) {
-                                store.sendCommand("score")
-                                store.sendCommand("score2")
-                                store.sendCommand("score title")
+                                if showFollowerScore, let fid = store.followerScore?.id, !fid.isEmpty {
+                                    store.sendCommand("score \(fid)")
+                                    store.sendCommand("score2 \(fid)")
+                                } else {
+                                    store.sendCommand("score")
+                                    store.sendCommand("score2")
+                                    store.sendCommand("score title")
+                                }
                             }
                         }
 
@@ -218,7 +236,9 @@ struct CharacterPackTabView: View {
                             kvCell("可用潜能", "\(sc.pot)")
                             kvCell("武道经验", "\(sc.exp)")
                             kvCell("内力极限", "\(sc.limitMp)")
+                            kvCell("当前精力", sc.jingliText.isEmpty ? "\(sc.jingli)" : sc.jingliText)
                             kvCell("门派功绩", "\(sc.gongji)")
+                            kvCell("年岁容貌", "\(sc.age) · 貌\(sc.per)")
                             kvCell("臂力", "\(sc.str) (+\(sc.strAdd))")
                             kvCell("根骨", "\(sc.con) (+\(sc.conAdd))")
                             kvCell("身法", "\(sc.dex) (+\(sc.dexAdd))")
@@ -261,6 +281,7 @@ struct CharacterPackTabView: View {
                                     Spacer()
                                     WuxiaActionChip(t.isActive ? "佩戴中" : "佩戴", style: t.isActive ? .gold : .secondary) {
                                         store.sendCommand("title \(idx)")
+                                        store.sendCommand("score title", fromAutomation: true)
                                     }
                                 }
                             }
@@ -499,8 +520,8 @@ struct MarketTabView: View {
     private func mallPriceLabel(for entry: MudMallEntry, tab: Int) -> some View {
         let hasDiscount = entry.discountRatio < 0.999
         if tab == 0 {
-            // 服务端金币坊 `value` 单位为「两黄金」(1 两黄金 = 10000 铜钱)
-            let origCopper = entry.price * 10000
+            // 服务端金币坊 `value` 单位为「两黄金」(1 两黄金 = 10000 铜钱，支持 0.5 两黄金 = 50 两白银等小数定价)
+            let origCopper = max(1, Int((entry.price * 10000.0).rounded()))
             let finalCopper = max(1, Int((Double(origCopper) * entry.discountRatio).rounded(.down)))
             HStack(spacing: 6) {
                 Text(MudCurrencyFormatter.formatCopper(finalCopper))
@@ -514,20 +535,21 @@ struct MarketTabView: View {
                 }
             }
         } else if tab == 1 {
-            let finalYb = max(1, Int((Double(entry.price) * entry.discountRatio).rounded(.down)))
+            let origYb = max(1, Int(entry.price.rounded()))
+            let finalYb = max(1, Int((entry.price * entry.discountRatio).rounded(.down)))
             HStack(spacing: 6) {
                 Text("\(finalYb) 元宝")
                     .font(.caption2.weight(.bold))
                     .foregroundStyle(WuxiaTheme.cinnabarRed)
                 if hasDiscount {
-                    Text("\(entry.price) 元宝")
+                    Text("\(origYb) 元宝")
                         .font(.caption2)
                         .strikethrough()
                         .foregroundStyle(WuxiaTheme.mutedInk)
                 }
             }
         } else {
-            let finalAct = max(1, Int((Double(entry.price) * entry.discountRatio).rounded(.down)))
+            let finalAct = max(1, Int((entry.price * entry.discountRatio).rounded(.down)))
             Text("\(finalAct) \(store.mallActCurrencyName)")
                 .font(.caption2.weight(.bold))
                 .foregroundStyle(WuxiaTheme.jadeGreen)

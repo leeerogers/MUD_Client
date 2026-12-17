@@ -41,7 +41,7 @@ public enum MudRichText {
     public static let commandURLScheme = "wushencmd"
 
     private static let knownColorTags: Set<String> = [
-        "NOR", "GRE", "BLK", "BLU", "GRN", "CYN", "RED", "MAG", "YEL", "WHT", "ORA", "HIK",
+        "NOR", "GRE", "BLK", "BLU", "GRN", "CYN", "RED", "MAG", "YEL", "YELLOW", "WHT", "ORA", "HIK",
         "HIB", "HIG", "HIC", "HIY", "HIZ", "HIO", "ORD", "HIM", "HIR", "HIW", "HIJ"
     ]
 
@@ -76,11 +76,13 @@ public enum MudRichText {
             return MudParsedRichText(attributed: attr, plainText: plain, inlineCommands: [], dividerTitle: plain)
         }
 
-        let normalized = raw
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)
-            .replacingOccurrences(of: "<br />", with: "\n", options: .caseInsensitive)
-            .replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
+        let normalized = preprocessInlineLayoutTags(
+            raw
+                .replacingOccurrences(of: "\r\n", with: "\n")
+                .replacingOccurrences(of: "<br/>", with: "\n", options: .caseInsensitive)
+                .replacingOccurrences(of: "<br />", with: "\n", options: .caseInsensitive)
+                .replacingOccurrences(of: "<br>", with: "\n", options: .caseInsensitive)
+        )
 
         var stack: [StyleFrame] = []
         if let defaultColorTag {
@@ -343,7 +345,47 @@ public enum MudRichText {
         return nil
     }
 
+    private static func preprocessInlineLayoutTags(_ input: String) -> String {
+        var s = input
+        // 多行技能/物品详情内部嵌有的 `<line>绝招</line>` 转为醒目金线小标题
+        if s.range(of: "<line>", options: .caseInsensitive) != nil {
+            s = s.replacingOccurrences(
+                of: #"(?i)<line>(.*?)</line>"#,
+                with: "\n<HIY>─── $1 ───</HIY>\n",
+                options: .regularExpression
+            )
+        }
+        // HTML 块级容器 `<div ...>` / `<p>` / `<h3>` / `<hr>` 补换行，避免与前文粘连
+        if s.range(of: #"(?i)<(?:div|p|h3|hr)\b"#, options: .regularExpression) != nil {
+            s = s.replacingOccurrences(
+                of: #"(?i)<(?:div|p|h3)\b[^>]*>"#,
+                with: "\n",
+                options: .regularExpression
+            )
+            s = s.replacingOccurrences(
+                of: #"(?i)</(?:div|p|h3)>"#,
+                with: "",
+                options: .regularExpression
+            )
+            s = s.replacingOccurrences(
+                of: #"(?i)<hr\b[^>]*/?>"#,
+                with: "\n────────────\n",
+                options: .regularExpression
+            )
+        }
+        // 相邻 `</span><span cmd=...>` 或 `</cmd><cmd ...>` 之间插入双空格，防止按钮文字粘连
+        if s.range(of: #"(?i)</(?:span|cmd)>\s*<(?:span|cmd)\b"#, options: .regularExpression) != nil {
+            s = s.replacingOccurrences(
+                of: #"(?i)(</(?:span|cmd)>)\s*(<(?:span|cmd)\b)"#,
+                with: "$1  $2",
+                options: .regularExpression
+            )
+        }
+        return s
+    }
+
     private static func extractLineDivider(_ trimmed: String) -> String? {
+        guard !trimmed.contains("\n") else { return nil }
         let lower = trimmed.lowercased()
         guard lower.hasPrefix("<line>") else { return nil }
         if lower.hasSuffix("</line>") {

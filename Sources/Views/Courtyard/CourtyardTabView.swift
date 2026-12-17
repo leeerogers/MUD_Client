@@ -54,8 +54,9 @@ struct JhFastTravelTabView: View {
                                             .foregroundStyle(WuxiaTheme.secondaryInk)
                                         Spacer()
                                         if jhCategory == "fb" {
+                                            let realDiffIdx = sIdx < detail.statusDiffIndices.count ? detail.statusDiffIndices[sIdx] : sIdx
                                             Button("首通名录") {
-                                                store.sendCommand("cr2 \(detail.index) \(sIdx)")
+                                                store.sendCommand("cr2 \(detail.index) \(realDiffIdx)")
                                                 store.selectedTab = .jianghu
                                             }
                                             .font(.caption2.weight(.semibold))
@@ -105,7 +106,14 @@ struct JhFastTravelTabView: View {
                     } else {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(Array(currentItems.enumerated()), id: \.offset) { idx, name in
-                                let isLockedFb = jhCategory == "fb" && idx > store.jhUnlockChapter
+                                let isLockedFb: Bool = {
+                                    if jhCategory == "fb" {
+                                        return idx > store.jhUnlockChapter
+                                    } else if jhCategory == "ar" {
+                                        return (store.jhUnlockAreasBitmask & (1 << idx)) == 0
+                                    }
+                                    return false
+                                }()
                                 WuxiaActionChip(
                                     name,
                                     systemImage: isLockedFb ? "lock.fill" : nil,
@@ -263,8 +271,10 @@ struct MailTabView: View {
                                         store.selectedMailSenderId = nil
                                     }
                                     Spacer()
-                                    WuxiaActionChip("一键全领附件", style: .primary) {
-                                        store.sendCommand("receive \(senderId)")
+                                    if senderId != "notice" {
+                                        WuxiaActionChip("一键全领附件", style: .primary) {
+                                            store.sendCommand("receive \(senderId)")
+                                        }
                                     }
                                 }
 
@@ -305,6 +315,14 @@ struct MailTabView: View {
                                 .frame(maxWidth: .infinity, alignment: .center)
                                 .padding(.top, 48)
                         } else {
+                            if store.mailSummaries.contains(where: { $0.id != "notice" }) {
+                                HStack {
+                                    Spacer()
+                                    WuxiaActionChip("清理无附件书信", systemImage: "trash", style: .secondary) {
+                                        store.sendCommand("message delete_all")
+                                    }
+                                }
+                            }
                             ForEach(store.mailSummaries) { mail in
                                 WuxiaCard(padding: 11) {
                                     HStack {
@@ -326,15 +344,16 @@ struct MailTabView: View {
                                             store.unreadMailCount = max(0, store.unreadMailCount - 1)
                                             store.sendCommand("message \(mail.id)")
                                         }
-                                        Button {
-                                            store.sendCommand("message delete \(mail.id)")
-                                            store.mailSummaries.removeAll { $0.id == mail.id }
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .foregroundStyle(WuxiaTheme.mutedInk)
-                                                .frame(width: 40, height: 38)
+                                        if mail.id != "notice" {
+                                            Button {
+                                                store.sendCommand("message delete \(mail.id)")
+                                            } label: {
+                                                Image(systemName: "trash")
+                                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                                    .frame(width: 40, height: 38)
+                                            }
+                                            .buttonStyle(.plain)
                                         }
-                                        .buttonStyle(.plain)
                                     }
                                 }
                             }
@@ -409,13 +428,16 @@ struct SocialTabView: View {
                         HStack(spacing: 8) {
                             WuxiaActionChip("赠 1 朵玫瑰", style: .primary) {
                                 store.sendCommand("greet 1")
+                                store.sendCommand("pack", fromAutomation: true)
                             }
                             WuxiaActionChip("赠 9 朵玫瑰", style: .gold) {
                                 store.sendCommand("greet 9")
+                                store.sendCommand("pack", fromAutomation: true)
                             }
                             Spacer()
                             WuxiaActionChip("婚约说明", style: .secondary) {
                                 store.sendCommand("rel marry")
+                                store.selectedTab = .jianghu
                             }
                         }
                     }
@@ -451,6 +473,7 @@ struct SocialTabView: View {
                             }
                             WuxiaActionChip("出师 / 解除说明", style: .secondary) {
                                 store.sendCommand("rel st")
+                                store.selectedTab = .jianghu
                             }
                         }
                     }
@@ -517,6 +540,7 @@ struct SocialTabView: View {
                             Spacer()
                             WuxiaActionChip("察看", style: .secondary) {
                                 store.sendCommand("look3 \(m.id)")
+                                store.selectedTab = .jianghu
                             }
                         }
                     }
@@ -997,7 +1021,7 @@ struct AutomationTabView: View {
                                 isEnabled: true
                             )
                         )
-                        newTriggerName = ""; newTriggerPattern = ""; newTriggerCmds = ""
+                        newTriggerName = ""; newTriggerPattern = ""; newTriggerCmds = ""; newTriggerIsRegex = false
                     }
                 }
             }

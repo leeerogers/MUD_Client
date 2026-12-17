@@ -104,6 +104,7 @@ public struct MudRoomEntity: Identifiable, Equatable, Sendable {
     public var isMaster: Bool
     public var isFollower: Bool
     public var isTrader: Bool
+    public var isGroundObject: Bool = false
     public var hp: Int
     public var maxHp: Int
     public var mp: Int
@@ -218,7 +219,7 @@ public struct MudSkillActionSlot: Identifiable, Equatable, Sendable {
 // MARK: - 2D 节点地图数据 (`type: "map"`)
 
 public struct MudMapNode: Identifiable, Equatable, Sendable {
-    public let id: Int
+    public let id: String
     public var rawName: String
     public var plainName: String
     public var x: Int
@@ -288,7 +289,8 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
     public var canUse: Bool
     public var canStudy: Bool
     public var canOpen: Bool
-    public var canCombine: Bool
+    public var combineCount: Int
+    public var canCombine: Bool { combineCount > 0 && count >= combineCount }
     public var isLocked: Bool
     /// `0道具 1秘籍 2宝石 3资源 4装备`
     public var otype: Int
@@ -308,9 +310,9 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
         let canUse = arr.count > 7 ? arr[7].boolValue : false
         let canStudy = arr.count > 8 ? arr[8].boolValue : false
         let canOpen = arr.count > 9 ? arr[9].boolValue : false
-        let canCombine = arr.count > 10 ? arr[10].boolValue : false
+        let combineCount = arr.count > 10 ? arr[10].intValue : 0
         let isLock = arr.count > 11 ? arr[11].boolValue : false
-        let otype = arr.count > 12 ? arr[12].intValue : 0
+        let otype = arr.count > 12 ? arr[12].intValue : (canEq ? 4 : (canStudy ? 1 : 0))
         let isCustom = arr.count > 13 ? arr[13].boolValue : false
 
         return MudPackItem(
@@ -325,7 +327,7 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
             canUse: canUse,
             canStudy: canStudy,
             canOpen: canOpen,
-            canCombine: canCombine,
+            combineCount: combineCount,
             isLocked: isLock,
             otype: otype,
             isCustom: isCustom
@@ -360,7 +362,7 @@ public struct MudVendorEntry: Identifiable, Equatable, Sendable {
     public let rawName: String
     public let plainName: String
     /// `-1` 表示无限库存
-    public let stockCount: Int
+    public var stockCount: Int
     public let grade: Int
     public let unit: String
     public let price: Int
@@ -385,7 +387,7 @@ public struct MudMallEntry: Identifiable, Equatable, Sendable {
     public let rawName: String
     public let plainName: String
     public let rawDesc: String
-    public let price: Int
+    public let price: Double
     public let grade: Int
     /// 折扣倍率（`0.1 ~ 1.0`，`1.0` 为无折扣）
     public let discountRatio: Double
@@ -400,6 +402,7 @@ public struct MudCharacterScore: Equatable, Sendable {
     public var name: String = ""
     public var gender: String = "男性"
     public var level: Int = 0
+    public var levelTitle: String = ""
     public var age: String = ""
     public var exp: Int = 0
     public var pot: Int = 0
@@ -409,6 +412,7 @@ public struct MudCharacterScore: Equatable, Sendable {
     public var maxMp: Int = 100
     public var limitMp: Int = 100
     public var jingli: Int = 0
+    public var jingliText: String = ""
 
     public var str: Int = 20
     public var strAdd: Int = 0
@@ -451,21 +455,38 @@ public struct MudCharacterScore: Equatable, Sendable {
     public var titles: [(title: String, isActive: Bool)] = []
 
     public static func == (lhs: MudCharacterScore, rhs: MudCharacterScore) -> Bool {
-        lhs.id == rhs.id &&
-        lhs.exp == rhs.exp &&
-        lhs.pot == rhs.pot &&
-        lhs.hp == rhs.hp &&
-        lhs.maxHp == rhs.maxHp &&
-        lhs.mp == rhs.mp &&
-        lhs.maxMp == rhs.maxMp &&
-        lhs.gj == rhs.gj &&
-        lhs.fy == rhs.fy &&
-        lhs.mz == rhs.mz &&
-        lhs.ds == rhs.ds &&
-        lhs.zj == rhs.zj &&
-        lhs.addSh == rhs.addSh &&
-        lhs.studyPer == rhs.studyPer &&
-        lhs.titles.count == rhs.titles.count
+        guard lhs.id == rhs.id,
+              lhs.name == rhs.name,
+              lhs.gender == rhs.gender,
+              lhs.level == rhs.level,
+              lhs.levelTitle == rhs.levelTitle,
+              lhs.age == rhs.age,
+              lhs.exp == rhs.exp,
+              lhs.pot == rhs.pot,
+              lhs.hp == rhs.hp,
+              lhs.maxHp == rhs.maxHp,
+              lhs.mp == rhs.mp,
+              lhs.maxMp == rhs.maxMp,
+              lhs.limitMp == rhs.limitMp,
+              lhs.jingli == rhs.jingli,
+              lhs.jingliText == rhs.jingliText,
+              lhs.str == rhs.str, lhs.strAdd == rhs.strAdd,
+              lhs.con == rhs.con, lhs.conAdd == rhs.conAdd,
+              lhs.dex == rhs.dex, lhs.dexAdd == rhs.dexAdd,
+              lhs.intStat == rhs.intStat, lhs.intAdd == rhs.intAdd,
+              lhs.per == rhs.per,
+              lhs.gj == rhs.gj, lhs.fy == rhs.fy, lhs.mz == rhs.mz, lhs.ds == rhs.ds, lhs.zj == rhs.zj,
+              lhs.bj == rhs.bj, lhs.gjsd == rhs.gjsd,
+              lhs.family == rhs.family, lhs.master == rhs.master, lhs.gongji == rhs.gongji,
+              lhs.addSh == rhs.addSh, lhs.diffFy == rhs.diffFy, lhs.addBj == rhs.addBj,
+              lhs.diffSh == rhs.diffSh, lhs.diffBj == rhs.diffBj, lhs.releaseTime == rhs.releaseTime,
+              lhs.busy == rhs.busy, lhs.diffBusy == rhs.diffBusy, lhs.distime == rhs.distime,
+              lhs.expendMp == rhs.expendMp, lhs.downsidePer == rhs.downsidePer,
+              lhs.dazuoPer == rhs.dazuoPer, lhs.studyPer == rhs.studyPer, lhs.lianxiPer == rhs.lianxiPer,
+              lhs.titles.count == rhs.titles.count else {
+            return false
+        }
+        return zip(lhs.titles, rhs.titles).allSatisfy { $0.title == $1.title && $0.isActive == $1.isActive }
     }
 }
 
@@ -556,6 +577,7 @@ public struct MudJhDetail: Equatable, Sendable {
     public var diffs: [Int]
     public var actions: [MudCommandButton]
     public var statusLines: [String]
+    public var statusDiffIndices: [Int] = []
 }
 
 public struct MudLeaderboardRow: Identifiable, Equatable, Sendable {

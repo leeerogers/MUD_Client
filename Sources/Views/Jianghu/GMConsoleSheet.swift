@@ -150,7 +150,7 @@ struct GMConsoleSheet: View {
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                         gmGridButton("满状态清CD", icon: "bolt.heart.fill", tint: WuxiaTheme.jadeGreen) {
-                            execGM("gm full", label: "已回满气血内力并清除冷却")
+                            execGM("gm full", refreshScore: true, label: "已回满气血内力并清除冷却")
                         }
                         gmGridButton("+10万潜能", icon: "sparkles", tint: WuxiaTheme.jadeGreen) {
                             execGM("gm pot 100000", refreshScore: true, label: "已增加 100,000 潜能")
@@ -442,7 +442,7 @@ struct GMConsoleSheet: View {
     private func submitCustomGmCommand() {
         let trimmed = rawGmCommandDraft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        execGM(trimmed, refreshScore: true, label: "已发送: \(trimmed)")
+        execGM(trimmed, refreshScore: true, refreshPack: true, refreshSkills: true, label: "已发送: \(trimmed)")
         rawGmCommandDraft = ""
     }
 

@@ -221,40 +221,75 @@ struct PackTabView: View {
     // MARK: - 2. 随身仓库
 
     private var warehouseSectionView: some View {
-        ScrollView {
-            LazyVStack(spacing: 8) {
-                if store.warehouseItems.isEmpty {
-                    Text("仓库内暂无存物")
-                        .font(WuxiaTheme.subheadlineFont)
-                        .foregroundStyle(WuxiaTheme.mutedInk)
-                        .padding(.top, 48)
-                } else {
-                    ForEach(store.warehouseItems) { item in
-                        WuxiaCard(padding: 11) {
-                            HStack {
-                                GradeTagBadge(grade: item.grade)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(MudRichText.parse(item.rawName).attributed)
-                                        .font(WuxiaTheme.subheadlineFont)
-                                    Text("库存：\(item.count)\(item.unit)")
-                                        .font(.caption2)
-                                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                                }
-                                Spacer()
-                                WuxiaActionChip("取1件", style: .secondary) {
-                                    store.sendCommand("qu 1 \(item.id)")
-                                }
-                                if item.count > 1 {
-                                    WuxiaActionChip("全取", style: .primary) {
-                                        store.sendCommand("qu \(item.count) \(item.id)")
+        VStack(spacing: 0) {
+            HStack {
+                Text("库容：\(store.warehouseUsedCount)/\(store.warehouseMaxCount)")
+                    .font(WuxiaTheme.captionFont.weight(.semibold))
+                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                Spacer()
+                Text("取物需身处钱庄或住宅内")
+                    .font(.caption2)
+                    .foregroundStyle(WuxiaTheme.mutedInk)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 4)
+
+            if store.warehouseMaxCount > 200 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        let cats: [(Int, String)] = [(0, "丹药"), (1, "秘籍"), (2, "宝石"), (3, "材料"), (4, "装备")]
+                        ForEach(cats, id: \.0) { cat in
+                            WuxiaActionChip(
+                                cat.1,
+                                style: store.warehouseCategory == cat.0 ? .primary : .secondary
+                            ) {
+                                store.warehouseCategory = cat.0
+                                store.sendCommand("store \(cat.0)", fromAutomation: true)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            ScrollView {
+                LazyVStack(spacing: 8) {
+                    if store.warehouseItems.isEmpty {
+                        Text("仓库当前分类暂无存物")
+                            .font(WuxiaTheme.subheadlineFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .padding(.top, 48)
+                    } else {
+                        ForEach(store.warehouseItems) { item in
+                            WuxiaCard(padding: 11) {
+                                HStack {
+                                    GradeTagBadge(grade: item.grade)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(MudRichText.parse(item.rawName).attributed)
+                                            .font(WuxiaTheme.subheadlineFont)
+                                        Text("库存：\(item.count)\(item.unit)")
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    }
+                                    Spacer()
+                                    WuxiaActionChip("取1件", style: .secondary) {
+                                        store.sendCommand("qu 1 \(item.id)")
+                                    }
+                                    if item.count > 1 {
+                                        WuxiaActionChip("全取", style: .primary) {
+                                            store.sendCommand("qu \(item.count) \(item.id)")
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
+                .padding(14)
             }
-            .padding(14)
         }
     }
 }
@@ -272,23 +307,28 @@ struct PackItemDetailSheet: View {
     @State private var showDropMultiSheet = false
     @State private var confirmUnjinglian = false
 
+    private var liveItem: MudPackItem {
+        store.packItems.first(where: { $0.id == item.id }) ?? item
+    }
+
     var body: some View {
+        let curItem = liveItem
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     WuxiaCard {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                GradeTagBadge(grade: item.grade)
-                                Text(MudRichText.parse(item.rawName).attributed)
+                                GradeTagBadge(grade: curItem.grade)
+                                Text(MudRichText.parse(curItem.rawName).attributed)
                                     .font(WuxiaTheme.titleSerifFont)
                                 Spacer()
-                                Text("×\(item.count)")
+                                Text("×\(curItem.count)")
                                     .font(WuxiaTheme.monoNumberFont)
                                     .foregroundStyle(WuxiaTheme.secondaryInk)
                             }
 
-                            if let detail = store.inspectedPackItem, detail.id == item.id {
+                            if let detail = store.inspectedPackItem, detail.id == curItem.id {
                                 Divider()
                                 Text(MudRichText.parse(detail.rawDesc).attributed)
                                     .font(WuxiaTheme.logBodyFont)
@@ -300,10 +340,14 @@ struct PackItemDetailSheet: View {
                                         .font(WuxiaTheme.subheadlineFont)
                                     HStack(spacing: 10) {
                                         WuxiaActionChip("精炼一级", style: .primary) {
-                                            store.sendCommand("jinglian \(item.id) ok")
+                                            store.sendCommand("jinglian \(curItem.id) ok")
+                                            store.sendCommand("checkobj \(curItem.id) from item", fromAutomation: true)
+                                            store.sendCommand("jinglian \(curItem.id)", fromAutomation: true)
                                         }
                                         WuxiaActionChip("一键满星", style: .gold) {
-                                            store.sendCommand("jinglian \(item.id) full")
+                                            store.sendCommand("jinglian \(curItem.id) full")
+                                            store.sendCommand("checkobj \(curItem.id) from item", fromAutomation: true)
+                                            store.sendCommand("jinglian \(curItem.id)", fromAutomation: true)
                                         }
                                     }
                                 }
@@ -314,7 +358,10 @@ struct PackItemDetailSheet: View {
                                         .font(WuxiaTheme.subheadlineFont)
                                     ForEach(detail.inlayStones) { stone in
                                         WuxiaActionChip("镶嵌 \(stone.name)", style: .gold) {
-                                            store.sendCommand("xiangqian \(item.id) \(stone.cmd)")
+                                            store.sendCommand("xiangqian \(curItem.id) \(stone.cmd)")
+                                            store.sendCommand("pack", fromAutomation: true)
+                                            store.sendCommand("checkobj \(curItem.id) from item", fromAutomation: true)
+                                            store.sendCommand("xiangqian \(curItem.id)", fromAutomation: true)
                                         }
                                     }
                                 }
@@ -324,7 +371,7 @@ struct PackItemDetailSheet: View {
                                     HStack(spacing: 8) {
                                         ForEach(detail.commands) { act in
                                             WuxiaActionChip(act.name, style: .gold) {
-                                                store.sendCommand("packitem \(act.cmd) \(item.id)")
+                                                store.sendCommand("packitem \(act.cmd) \(curItem.id)")
                                                 dismiss()
                                             }
                                         }
@@ -337,31 +384,31 @@ struct PackItemDetailSheet: View {
                         }
                     }
 
-                    if item.canUse && item.count > 1 {
+                    if curItem.canUse && curItem.count > 1 {
                         WuxiaCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text("批量服用/使用：\(Int(batchUseCount)) \(item.unit)")
+                                    Text("批量服用/使用：\(Int(batchUseCount)) \(curItem.unit)")
                                         .font(WuxiaTheme.subheadlineFont)
                                     Spacer()
                                     WuxiaActionChip("全部使用", style: .gold) {
-                                        store.sendCommand("use all \(item.id)")
+                                        store.sendCommand("use all \(curItem.id)")
                                         dismiss()
                                     }
                                 }
-                                Slider(value: $batchUseCount, in: 1...Double(max(2, item.count)), step: 1)
+                                Slider(value: $batchUseCount, in: 1...Double(max(2, curItem.count)), step: 1)
                                     .tint(WuxiaTheme.cinnabarRed)
-                                WuxiaActionChip("确认使用 \(Int(batchUseCount)) \(item.unit)", style: .primary) {
-                                    store.sendCommand("use \(Int(batchUseCount)) \(item.id)")
+                                WuxiaActionChip("确认使用 \(Int(batchUseCount)) \(curItem.unit)", style: .primary) {
+                                    store.sendCommand("use \(Int(batchUseCount)) \(curItem.id)")
                                     dismiss()
                                 }
                             }
                         }
                     }
 
-                    if item.isCustom {
+                    if curItem.isCustom {
                         Button {
-                            onOpenCustomForge(item)
+                            onOpenCustomForge(curItem)
                         } label: {
                             Label("进入神兵锻造工坊（洗练 · 升阳 · 神材熔铸 · 题名）", systemImage: "flame.fill")
                                 .font(.system(.subheadline, design: .serif, weight: .bold))
@@ -373,64 +420,72 @@ struct PackItemDetailSheet: View {
                     }
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        if item.canEquip {
+                        if curItem.canEquip {
                             WuxiaActionChip("穿戴上身", style: .primary) {
-                                store.sendCommand("eq \(item.id)"); dismiss()
+                                store.sendCommand("eq \(curItem.id)"); dismiss()
                             }
                             WuxiaActionChip("精炼升星", style: .gold) {
-                                store.sendCommand("jinglian \(item.id)")
+                                store.sendCommand("jinglian \(curItem.id)")
                             }
                             WuxiaActionChip("宝石镶嵌", style: .gold) {
-                                store.sendCommand("xiangqian \(item.id)")
+                                store.sendCommand("xiangqian \(curItem.id)")
                             }
                             WuxiaActionChip("清除精炼", style: .secondary) {
                                 confirmUnjinglian = true
                             }
                             WuxiaActionChip("摘除宝石", style: .secondary) {
-                                store.sendCommand("unxiangqian \(item.id) all"); dismiss()
+                                store.sendCommand("unxiangqian \(curItem.id) all")
+                                store.sendCommand("pack", fromAutomation: true)
+                                dismiss()
                             }
                         }
-                        if item.canUse {
+                        if curItem.canUse {
                             WuxiaActionChip("使用一次", style: .primary) {
-                                store.sendCommand("use \(item.id)"); dismiss()
+                                store.sendCommand("use \(curItem.id)"); dismiss()
                             }
                             WuxiaActionChip("设为快捷", style: .secondary) {
-                                store.sendCommand("shortcut \(item.id)"); dismiss()
+                                store.sendCommand("shortcut \(curItem.id)"); dismiss()
                             }
                         }
-                        if item.canStudy {
+                        if curItem.canStudy {
                             WuxiaActionChip("研读秘籍", style: .primary) {
-                                store.sendCommand("study \(item.id)"); dismiss()
+                                store.sendCommand("study \(curItem.id)"); dismiss()
                             }
                         }
-                        if item.canOpen {
+                        if curItem.canOpen {
                             WuxiaActionChip("开启礼包", style: .primary) {
-                                store.sendCommand("open \(item.id)"); dismiss()
+                                store.sendCommand("open \(curItem.id)"); dismiss()
                             }
                         }
-                        if item.canCombine {
-                            WuxiaActionChip("合成器物", style: .gold) {
-                                store.sendCommand("combine \(item.id)"); dismiss()
+                        if curItem.canCombine {
+                            WuxiaActionChip("合成 1 次", style: .gold) {
+                                store.sendCommand("combine \(curItem.id)"); dismiss()
                             }
-                        }
-                        WuxiaActionChip(item.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
-                            store.sendCommand("lockobj \(item.id)"); dismiss()
-                        }
-                        WuxiaActionChip("存入仓库", style: .secondary) {
-                            store.sendCommand("store \(item.count) \(item.id)"); dismiss()
-                        }
-                        if item.canEquip && !item.isLocked {
-                            WuxiaActionChip("分解装备", style: .danger) {
-                                if item.grade >= 5 {
-                                    confirmDecompose = true
-                                } else {
-                                    store.sendCommand("fenjie \(item.id)"); dismiss()
+                            let maxBatch = curItem.combineCount > 0 ? (curItem.count / curItem.combineCount) : 1
+                            if maxBatch > 1 {
+                                WuxiaActionChip("全部合成 (\(maxBatch)次)", style: .primary) {
+                                    store.sendCommand("combine \(curItem.id) \(maxBatch)"); dismiss()
                                 }
                             }
                         }
-                        if !item.isLocked {
+                        WuxiaActionChip(curItem.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
+                            store.sendCommand("lockobj \(curItem.id)"); dismiss()
+                        }
+                        WuxiaActionChip("存入仓库", style: .secondary) {
+                            store.sendCommand("store \(curItem.count) \(curItem.id)"); dismiss()
+                        }
+                        if curItem.canEquip && !curItem.isLocked {
+                            WuxiaActionChip("分解装备", style: .danger) {
+                                if curItem.grade >= 5 {
+                                    confirmDecompose = true
+                                } else {
+                                    store.sendCommand("fenjie \(curItem.id)"); dismiss()
+                                }
+                            }
+                        }
+                        if !curItem.isLocked {
                             WuxiaActionChip("丢弃物品", style: .danger) {
-                                if item.count > 1 {
+                                if curItem.count > 1 {
                                     showDropMultiSheet = true
                                 } else {
                                     confirmDropSingle = true

@@ -45,6 +45,9 @@ struct RootView: View {
                             .font(WuxiaTheme.subheadlineFont)
                             .frame(maxWidth: .infinity, alignment: .leading)
                         Button {
+                            if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
+                                store.sendCommand("quxiao", fromAutomation: true)
+                            }
                             store.activeWarnToast = nil
                         } label: {
                             Image(systemName: "xmark.circle.fill")
@@ -448,6 +451,7 @@ struct MainTabShellView: View {
             store.sendCommand("pack", fromAutomation: true)
             store.sendCommand("score", fromAutomation: true)
             store.sendCommand("score2", fromAutomation: true)
+            store.sendCommand("score title", fromAutomation: true)
         case .martial:
             store.sendCommand("score", fromAutomation: true)
             store.sendCommand("cha", fromAutomation: true)

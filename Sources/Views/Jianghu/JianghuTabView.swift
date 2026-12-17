@@ -129,8 +129,7 @@ struct JianghuTabView: View {
 
             Button {
                 compassInitialSegment = 1
-                let prefix = store.roomPath.split(separator: "/").first.map(String.init) ?? "yz"
-                store.sendCommand("map \(prefix)", fromAutomation: true)
+                store.sendCommand("map here", fromAutomation: true)
                 isShowingCompassSheet = true
             } label: {
                 Label("舆图", systemImage: "map.fill")
@@ -388,13 +387,20 @@ struct JianghuTabView: View {
                                     .foregroundStyle(entityNameColor(for: entity, isSelf: isSelf))
                                     .lineLimit(1)
                             }
-                            VitalsDualBar(
-                                hp: entity.hp,
-                                maxHp: entity.maxHp,
-                                mp: entity.mp,
-                                maxMp: entity.maxMp,
-                                compact: true
-                            )
+                            if !entity.isGroundObject {
+                                VitalsDualBar(
+                                    hp: entity.hp,
+                                    maxHp: entity.maxHp,
+                                    mp: entity.mp,
+                                    maxMp: entity.maxMp,
+                                    compact: true
+                                )
+                            } else {
+                                Text("点击察看 / 拾取")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                    .lineLimit(1)
+                            }
                         }
                         .padding(.horizontal, 9)
                         .padding(.vertical, 6)
@@ -429,6 +435,7 @@ struct JianghuTabView: View {
 
     private func roleBadgeTag(for e: MudRoomEntity, isSelf: Bool) -> String {
         if isSelf { return "己" }
+        if e.isGroundObject { return "物" }
         if e.isMaster { return "师" }
         if e.isTrader { return "商" }
         if e.isFollower { return "随" }
@@ -438,6 +445,7 @@ struct JianghuTabView: View {
 
     private func roleBadgeColor(for e: MudRoomEntity, isSelf: Bool) -> Color {
         if isSelf { return WuxiaTheme.bronzeGold }
+        if e.isGroundObject { return WuxiaTheme.mutedInk }
         if e.isMaster { return WuxiaTheme.cinnabarRed }
         if e.isTrader { return WuxiaTheme.jadeGreen }
         if e.isPlayer || e.isFollower { return WuxiaTheme.qiAzure }
@@ -810,6 +818,7 @@ struct JianghuTabView: View {
             Button {
                 WuxiaHaptics.lightTap()
                 store.sendCommand("score", fromAutomation: true)
+                store.sendCommand("pack", fromAutomation: true)
             } label: {
                 HStack(spacing: 10) {
                     HStack(spacing: 3) {

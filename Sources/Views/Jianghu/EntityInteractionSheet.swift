@@ -24,7 +24,7 @@ struct EntityInteractionSheet: View {
                             Text(MudRichText.parse(detail.rawName).attributed)
                                 .font(WuxiaTheme.titleSerifFont)
 
-                            if let live = liveEntity {
+                            if let live = liveEntity, !live.isGroundObject {
                                 VitalsDualBar(
                                     hp: live.hp,
                                     maxHp: live.maxHp,
@@ -61,7 +61,7 @@ struct EntityInteractionSheet: View {
                 .padding(16)
             }
             .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("人物察看")
+            .navigationTitle(detail.id.isEmpty || liveEntity?.isGroundObject == true ? "器物与场景察看" : "人物察看")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {

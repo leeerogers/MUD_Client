@@ -23,14 +23,19 @@ struct CustomForgeSheet: View {
     @State private var activeTab: ForgeTab = .xilian
     @State private var customTitleDraft: String = ""
 
+    private var liveItem: MudPackItem {
+        store.packItems.first(where: { $0.id == item.id }) ?? item
+    }
+
     var body: some View {
+        let curItem = liveItem
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     WuxiaCard {
                         HStack {
-                            GradeTagBadge(grade: item.grade)
-                            Text(MudRichText.parse(item.rawName).attributed)
+                            GradeTagBadge(grade: curItem.grade)
+                            Text(MudRichText.parse(curItem.rawName).attributed)
                                 .font(WuxiaTheme.titleSerifFont)
                             Spacer()
                             Text("自制神兵")

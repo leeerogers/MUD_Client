@@ -211,7 +211,7 @@ public final class MudAutomationEngine {
                     name: "气血危急自动服金创药",
                     pattern: "你已经陷入半昏迷状态",
                     isRegex: false,
-                    responseCommands: "use jinchuang",
+                    responseCommands: "use 金创药",
                     isEnabled: false
                 )
             ]

@@ -16,6 +16,8 @@ struct ChannelChatSheet: View {
         ("fam", "门派"),
         ("pty", "帮派"),
         ("tm", "队伍/密语"),
+        ("es", "全区"),
+        ("rumor", "谣言"),
         ("sys", "系统")
     ]
 
@@ -103,7 +105,7 @@ struct ChannelChatSheet: View {
                                                         .replacingOccurrences(of: "(密语)", with: "")
                                                         .trimmingCharacters(in: .whitespacesAndNewlines)
                                                     if !cleanSender.isEmpty, cleanSender != store.playerName {
-                                                        tellTarget = cleanSender
+                                                        tellTarget = msg.senderUid.isEmpty ? cleanSender : msg.senderUid
                                                         sendChannel = "tell"
                                                     }
                                                 } label: {
@@ -194,7 +196,7 @@ struct ChannelChatSheet: View {
                             ForEach(0..<quickEmotes.count, id: \.self) { idx in
                                 let em = quickEmotes[idx]
                                 Button(em.label) {
-                                    let ch = sendChannel == "tell" ? "chat" : sendChannel
+                                    let ch = (sendChannel == "tell" || sendChannel == "say") ? "chat" : sendChannel
                                     store.sendCommand("\(ch) *\(em.verb)")
                                 }
                             }
