@@ -77,6 +77,11 @@ struct JianghuTabView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
+        .sheet(isPresented: $store.isShowingShenxingSheet) {
+            ShenxingSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 
     // MARK: - 1. 顶部房间标题与舆图/快行栏
@@ -637,18 +642,49 @@ struct JianghuTabView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if store.isAdmin {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        if store.isAdmin {
+                            Button {
+                                WuxiaHaptics.lightTap()
+                                isShowingGMPanel = true
+                            } label: {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "crown.fill")
+                                        .font(.system(size: 11, weight: .bold))
+                                    Text("GM")
+                                        .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                }
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                .padding(.horizontal, 10)
+                                .frame(height: 30)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(WuxiaTheme.cardBackground.opacity(0.94))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.7), lineWidth: 1)
+                                )
+                                .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                                .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("打开 GM 管理控制台")
+                        }
+
                         Button {
                             WuxiaHaptics.lightTap()
-                            isShowingGMPanel = true
+                            store.shenxingNotice = nil
+                            store.isShowingShenxingSheet = true
+                            store.sendCommand("shenxing", fromAutomation: true)
                         } label: {
                             HStack(spacing: 3) {
-                                Image(systemName: "crown.fill")
+                                Image(systemName: "wind")
                                     .font(.system(size: 11, weight: .bold))
-                                Text("GM")
+                                Text("神行")
                                     .font(.system(size: 12, weight: .heavy, design: .rounded))
                             }
-                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
                             .padding(.horizontal, 10)
                             .frame(height: 30)
                             .background(
@@ -657,16 +693,16 @@ struct JianghuTabView: View {
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                    .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.7), lineWidth: 1)
+                                    .strokeBorder(WuxiaTheme.jadeGreen.opacity(0.75), lineWidth: 1)
                             )
                             .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
                             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                         .buttonStyle(.plain)
-                        .padding(.top, 10)
-                        .padding(.trailing, 12)
-                        .accessibilityLabel("打开 GM 管理控制台")
+                        .accessibilityLabel("打开神行快速移动")
                     }
+                    .padding(.top, 10)
+                    .padding(.trailing, 12)
                 }
             }
         }

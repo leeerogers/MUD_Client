@@ -259,6 +259,14 @@ public final class MudGameStore {
     public var jhUnlockChapter: Int = 0
     public var jhSelectedDetail: MudJhDetail?
 
+    public var shenxingBookmarks: [MudShenxingBookmark] = []
+    public var shenxingSyncedPath: String = ""
+    public var shenxingCanSaveCurrent: Bool = false
+    public var shenxingBlockReason: String = ""
+    public var shenxingMaxCount: Int = 12
+    public var shenxingNotice: (text: String, isError: Bool)?
+    public var isShowingShenxingSheet: Bool = false
+
     public var leaderboardRows: [MudLeaderboardRow] = []
     public var leaderboardSubInfo: String = ""
     public var leaderboardMyTopRank: Int = 0
@@ -737,6 +745,9 @@ public final class MudGameStore {
             let parsedDesc = MudRichText.parse(roomRawDesc)
             roomInlineCommands = parsedDesc.inlineCommands
             roomCommands = parseCommandButtons(data["commands"])
+            if isShowingShenxingSheet && !newPath.isEmpty && shenxingSyncedPath != newPath {
+                sendCommand("shenxing", fromAutomation: true)
+            }
 
         case "exits":
             var map: [String: String] = [:]
@@ -1103,6 +1114,8 @@ public final class MudGameStore {
             handlePartyDialog(data)
         case "jh":
             handleJhDialog(data)
+        case "shenxing":
+            handleShenxingDialog(data)
         case "stats":
             handleStatsDialog(data)
         default:
@@ -1377,10 +1390,11 @@ public final class MudGameStore {
         }
         if let notice = data["notice"].string, !notice.isEmpty {
             let isErr = data["error"].boolValue
-            auctionNotice = (notice, isErr)
+            let cleanNotice = MudRichText.stripAllTags(notice)
+            auctionNotice = (cleanNotice, isErr)
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if self?.auctionNotice?.text == notice {
+                if self?.auctionNotice?.text == cleanNotice {
                     self?.auctionNotice = nil
                 }
             }
@@ -1392,7 +1406,8 @@ public final class MudGameStore {
                 guard let cols = row.array, cols.count >= 4 else { return nil }
                 let rawName = cols[1].stringValue
                 let remainMs = max(0, cols[3].intValue)
-                let bidder = cols.count > 4 ? cols[4].string : nil
+                let rawBidder = cols.count > 4 ? cols[4].string : nil
+                let bidder = rawBidder.map { MudRichText.stripAllTags($0) }
                 return MudAuctionEntry(
                     id: cols[0].stringValue,
                     rawName: rawName,
@@ -1408,13 +1423,15 @@ public final class MudGameStore {
         } else if let cols = data["item"].array, cols.count >= 4 {
             let id = cols[0].stringValue
             let rawName = cols[1].stringValue
+            let rawBidder = cols.count > 4 ? cols[4].string : nil
+            let bidder = rawBidder.map { MudRichText.stripAllTags($0) }
             let entry = MudAuctionEntry(
                 id: id,
                 rawName: rawName,
                 plainName: MudRichText.stripAllTags(rawName),
                 currentPriceCopper: cols[2].intValue,
                 expireAt: now.addingTimeInterval(Double(max(0, cols[3].intValue)) / 1000.0),
-                currentBidder: cols.count > 4 ? cols[4].string : nil
+                currentBidder: (bidder?.isEmpty ?? true) ? nil : bidder
             )
             if let idx = auctionItems.firstIndex(where: { $0.id == id }) {
                 auctionItems[idx] = entry
@@ -2276,5 +2293,123 @@ public final class MudGameStore {
         isShowingMasterSheet = false
         isShowingTradeSheet = false
         isShowingFollowerPackSheet = false
+        shenxingBookmarks = []
+        shenxingSyncedPath = ""
+        shenxingCanSaveCurrent = false
+        shenxingBlockReason = ""
+        shenxingNotice = nil
+        isShowingShenxingSheet = false
+    }
+
+    // MARK: - 神行快速移动与特殊地点校验
+
+    public var effectiveShenxingSaveState: (canSave: Bool, reason: String) {
+        if !roomPath.isEmpty && shenxingSyncedPath == roomPath {
+            return (shenxingCanSaveCurrent, shenxingBlockReason)
+        }
+        let fallbackReason = Self.localSpecialRoomBlockReason(path: roomPath, myFamilyName: myScore.family)
+        return (fallbackReason.isEmpty, fallbackReason)
+    }
+
+    public static func localSpecialRoomBlockReason(path: String, myFamilyName: String) -> String {
+        let p = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !p.isEmpty else { return "当前位置未知，不可保存" }
+        let prefixRules: [(String, String)] = [
+            ("bj/", "京城与关外副本秘境属特殊地点，不可保存"),
+            ("yz/lw/", "树林副本属特殊地点，不可保存"),
+            ("yz/cuifu/", "财主家副本属特殊地点，不可保存"),
+            ("yz/lmw/", "流氓巷副本属特殊地点，不可保存"),
+            ("yz/lcy/", "丽春院副本属特殊地点，不可保存"),
+            ("yz/by/", "兵营副本属特殊地点，不可保存"),
+            ("yz/hy/", "黑鹰禁地属特殊地点，不可保存"),
+            ("yz/leitai/", "比武擂台属特殊地点，不可保存"),
+            ("home/", "私人住宅内部不可保存（请使用快捷神行「回住宅」）"),
+            ("banghui/", "帮会驻地内部不可保存（请使用快捷神行「回帮会」）"),
+            ("bangpai/", "帮会驻地内部不可保存（请使用快捷神行「回帮会」）"),
+            ("kezhan/", "客栈客房属特殊地点，不可保存"),
+            ("new/", "新手引导室属特殊地点，不可保存")
+        ]
+        for (prefix, msg) in prefixRules where p.hasPrefix(prefix) {
+            return msg
+        }
+        if p.hasPrefix("wudao/") && p != "wudao/men" {
+            return "武道塔挑战层属特殊地点，不可保存"
+        }
+        if p.hasPrefix("xiangyang/") && p != "xiangyang/guangchang" {
+            return "襄阳城防战区属特殊地点，不可保存"
+        }
+        let exactRules: [String: String] = [
+            "huashan/qiaobi": "悬崖峭壁秘境属特殊地点，不可保存",
+            "huashan/shangu": "舍身崖底秘境属特殊地点，不可保存",
+            "huashan/pingdi": "舍身崖底秘境属特殊地点，不可保存",
+            "huashan/xiaowu": "隐居剑庐秘境属特殊地点，不可保存",
+            "huashan/jueding": "落雁峰绝顶秘境属特殊地点，不可保存",
+            "yz/tree1": "大榕树顶隐秘处属特殊地点，不可保存",
+            "shashou/ange1": "杀手楼暗阁迷阵属特殊地点，不可保存",
+            "shashou/ange2": "杀手楼暗阁迷阵属特殊地点，不可保存",
+            "shashou/ange3": "杀手楼暗阁迷阵属特殊地点，不可保存"
+        ]
+        if let exact = exactRules[p] {
+            return exact
+        }
+        let sectMap: [(prefix: String, entrance: String, sectLabel: String)] = [
+            ("wd/", "wd/guangchang", "武当派"),
+            ("shaolin/", "shaolin/guangchang", "少林派"),
+            ("huashan/", "huashan/zhenyue", "华山派"),
+            ("emei/", "emei/jinding", "峨眉派"),
+            ("xiaoyao/", "xiaoyao/qingcaop", "逍遥派"),
+            ("gaibang/", "gaibang/shudong", "丐帮"),
+            ("shashou/", "shashou/damen", "杀手楼")
+        ]
+        let fam = MudRichText.stripAllTags(myFamilyName).trimmingCharacters(in: .whitespacesAndNewlines)
+        if !fam.isEmpty {
+            for rule in sectMap where p.hasPrefix(rule.prefix) && p != rule.entrance {
+                if !fam.contains(rule.sectLabel.replacingOccurrences(of: "派", with: "")) {
+                    return "非\(rule.sectLabel)弟子不可保存他派内部地点"
+                }
+            }
+        }
+        return ""
+    }
+
+    private func handleShenxingDialog(_ data: MudJSONValue) {
+        if data["close"].boolValue {
+            isShowingShenxingSheet = false
+            return
+        }
+        if let cur = data["curPath"].string {
+            shenxingSyncedPath = cur
+        }
+        if data["canSave"].bool != nil {
+            shenxingCanSaveCurrent = data["canSave"].boolValue
+            shenxingBlockReason = MudRichText.stripAllTags(data["reason"].stringValue)
+        }
+        if let maxVal = data["max"].int, maxVal > 0 {
+            shenxingMaxCount = maxVal
+        }
+        if let arr = data["items"].array {
+            shenxingBookmarks = arr.enumerated().compactMap { idx, entry in
+                guard let cols = entry.array, cols.count >= 2 else { return nil }
+                let path = cols[0].stringValue
+                guard !path.isEmpty else { return nil }
+                let alias = MudRichText.stripAllTags(cols[1].stringValue)
+                let rName = cols.count > 2 ? MudRichText.stripAllTags(cols[2].stringValue) : alias
+                return MudShenxingBookmark(
+                    index: idx,
+                    path: path,
+                    alias: alias.isEmpty ? rName : alias,
+                    roomName: rName
+                )
+            }
+        }
+        if let notice = data["notice"].string, !notice.isEmpty {
+            let isErr = data["error"].boolValue
+            shenxingNotice = (MudRichText.stripAllTags(notice), isErr)
+            if isErr {
+                WuxiaHaptics.notify(.warning)
+            } else {
+                WuxiaHaptics.notify(.success)
+            }
+        }
     }
 }

@@ -552,7 +552,7 @@ struct MarketTabView: View {
                 HStack(spacing: 6) {
                     Image(systemName: notice.isError ? "exclamationmark.triangle.fill" : "checkmark.seal.fill")
                         .font(.caption)
-                    Text(notice.text)
+                    Text(MudRichText.stripAllTags(notice.text))
                         .font(WuxiaTheme.captionFont.weight(.semibold))
                     Spacer()
                 }

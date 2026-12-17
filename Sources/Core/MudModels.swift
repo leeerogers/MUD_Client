@@ -566,6 +566,21 @@ public struct MudLeaderboardRow: Identifiable, Equatable, Sendable {
     public let rawValue: String
 }
 
+public struct MudShenxingBookmark: Identifiable, Equatable, Sendable {
+    public let index: Int
+    public let path: String
+    public let alias: String
+    public let roomName: String
+    public var id: String { "\(index)#\(path)" }
+
+    public init(index: Int, path: String, alias: String, roomName: String) {
+        self.index = index
+        self.path = path
+        self.alias = alias
+        self.roomName = roomName
+    }
+}
+
 // MARK: - 触发器与挂机规则
 
 public struct MudTriggerRule: Codable, Identifiable, Equatable, Sendable {
