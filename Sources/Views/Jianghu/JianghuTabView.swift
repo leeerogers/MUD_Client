@@ -4,6 +4,7 @@ import SwiftUI
 /// 顶栏状态篆印 + 直观「上北下南 · 左西右东」主屏方位格 + 房间人物横条 + 单行传音栏 + 自动折叠刷屏的富文本战报流 + 紧凑单行绝招与气血内力底栏
 struct JianghuTabView: View {
     @Bindable var store: MudGameStore
+    var topSafeInset: CGFloat = 0
 
     @State private var isSceneDescExpanded: Bool = false
     @State private var isSpatialCrossVisible: Bool = true
@@ -87,62 +88,71 @@ struct JianghuTabView: View {
     // MARK: - 1. 顶部房间标题与舆图/快行栏
 
     private var topHeaderBar: some View {
-        HStack(spacing: 8) {
-            let sealChar = store.inCombat ? "战" : (store.activityState?.sealCharacter ?? "闲")
-            SealStatusBadge(sealChar, isAlert: store.inCombat)
+        VStack(spacing: 0) {
+            InGameTimeBatteryStrip(topSafeInset: topSafeInset)
 
-            Button {
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    isSceneDescExpanded.toggle()
-                }
-            } label: {
-                HStack(spacing: 4) {
-                    Text(store.roomName.isEmpty ? "江湖某处" : store.roomName)
-                        .font(WuxiaTheme.titleSerifFont)
-                        .foregroundStyle(WuxiaTheme.primaryInk)
-                        .lineLimit(1)
-                    Image(systemName: isSceneDescExpanded ? "chevron.up" : "chevron.down")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(WuxiaTheme.secondaryInk)
-                }
-                .frame(minHeight: 44)
+            if topSafeInset >= 44 {
+                Spacer()
+                    .frame(height: max(2, topSafeInset - 38))
             }
-            .buttonStyle(.plain)
 
-            Spacer(minLength: 4)
+            HStack(spacing: 8) {
+                let sealChar = store.inCombat ? "战" : (store.activityState?.sealCharacter ?? "闲")
+                SealStatusBadge(sealChar, isAlert: store.inCombat)
 
-            // 折叠/展开主屏方位盘开关
-            Button {
-                WuxiaHaptics.lightTap()
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    isSpatialCrossVisible.toggle()
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isSceneDescExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(store.roomName.isEmpty ? "江湖某处" : store.roomName)
+                            .font(WuxiaTheme.titleSerifFont)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                            .lineLimit(1)
+                        Image(systemName: isSceneDescExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                    }
+                    .frame(minHeight: 42)
                 }
-            } label: {
-                Image(systemName: isSpatialCrossVisible ? "safari.fill" : "safari")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(isSpatialCrossVisible ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
-                    .frame(width: 40, height: 40)
-                    .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
+                .buttonStyle(.plain)
 
-            Button {
-                compassInitialSegment = 1
-                store.sendCommand("map here", fromAutomation: true)
-                isShowingCompassSheet = true
-            } label: {
-                Label("舆图", systemImage: "map.fill")
-                    .font(WuxiaTheme.captionFont.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .frame(minWidth: 44, minHeight: 38)
-                    .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 10))
+                Spacer(minLength: 4)
+
+                // 折叠/展开主屏方位盘开关
+                Button {
+                    WuxiaHaptics.lightTap()
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        isSpatialCrossVisible.toggle()
+                    }
+                } label: {
+                    Image(systemName: isSpatialCrossVisible ? "safari.fill" : "safari")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isSpatialCrossVisible ? WuxiaTheme.cinnabarRed : WuxiaTheme.secondaryInk)
+                        .frame(width: 38, height: 38)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
+
+                Button {
+                    compassInitialSegment = 1
+                    store.sendCommand("map here", fromAutomation: true)
+                    isShowingCompassSheet = true
+                } label: {
+                    Label("舆图", systemImage: "map.fill")
+                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .frame(minWidth: 44, minHeight: 36)
+                        .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 2)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 3)
         .background(WuxiaTheme.cardBackground)
     }
 

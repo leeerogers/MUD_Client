@@ -1,83 +1,198 @@
 import SwiftUI
+import UIKit
+
+@MainActor
+enum WuxiaScreenMetrics {
+    static var windowSafeAreaInsets: UIEdgeInsets {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        if let keyWin = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
+            return keyWin.safeAreaInsets
+        }
+        return scenes.flatMap(\.windows).first?.safeAreaInsets ?? .zero
+    }
+}
+
+/// 沉浸全屏模式下的游戏内极简「时间 + 实时电量」顶耳栏（自动避让灵动岛/刘海与屏幕圆角）
+struct InGameTimeBatteryStrip: View {
+    var topSafeInset: CGFloat
+
+    @State private var batteryPercent: Int = 100
+    @State private var isCharging: Bool = false
+
+    private static let clockFormatter: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "HH:mm"
+        return fmt
+    }()
+
+    private var batteryTint: Color {
+        if isCharging { return WuxiaTheme.jadeGreen }
+        if batteryPercent <= 20 { return WuxiaTheme.cinnabarRed }
+        return WuxiaTheme.secondaryInk
+    }
+
+    var body: some View {
+        let hasIslandOrNotch = topSafeInset >= 44
+        TimelineView(.periodic(from: .now, by: 15.0)) { timeline in
+            HStack(spacing: 0) {
+                Text(Self.clockFormatter.string(from: timeline.date))
+                    .font(.system(size: 12.5, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(WuxiaTheme.secondaryInk)
+
+                Spacer(minLength: hasIslandOrNotch ? 148 : 24)
+
+                HStack(spacing: 4) {
+                    if isCharging {
+                        Image(systemName: "bolt.fill")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                    }
+                    Text("\(batteryPercent)%")
+                        .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(batteryTint)
+
+                    HStack(spacing: 1) {
+                        ZStack(alignment: .leading) {
+                            RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                .strokeBorder(batteryTint.opacity(0.75), lineWidth: 1)
+                                .frame(width: 19, height: 9.5)
+                            RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                .fill(batteryTint)
+                                .frame(width: max(2, 15.0 * CGFloat(min(100, max(0, batteryPercent))) / 100.0), height: 5.5)
+                                .padding(.leading, 2)
+                        }
+                        RoundedRectangle(cornerRadius: 1, style: .continuous)
+                            .fill(batteryTint.opacity(0.65))
+                            .frame(width: 1.5, height: 4)
+                    }
+                }
+            }
+            .padding(.horizontal, hasIslandOrNotch ? 30 : 16)
+            .frame(height: 20)
+            .padding(.top, hasIslandOrNotch ? (topSafeInset >= 54 ? 15 : 11) : max(6, topSafeInset))
+        }
+        .onAppear {
+            UIDevice.current.isBatteryMonitoringEnabled = true
+            refreshBatteryState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryLevelDidChangeNotification)) { _ in
+            refreshBatteryState()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.batteryStateDidChangeNotification)) { _ in
+            refreshBatteryState()
+        }
+    }
+
+    private func refreshBatteryState() {
+        let lv = UIDevice.current.batteryLevel
+        if lv >= 0 {
+            batteryPercent = max(0, min(100, Int((lv * 100.0).rounded())))
+        } else {
+            batteryPercent = 100
+        }
+        let st = UIDevice.current.batteryState
+        isCharging = (st == .charging || st == .full)
+    }
+}
 
 struct RootView: View {
     @Bindable var store: MudGameStore
     @State private var promptInputDraft: String = ""
 
     var body: some View {
-        ZStack(alignment: .top) {
-            WuxiaTheme.canvasBackground
-                .ignoresSafeArea()
+        GeometryReader { screenGeo in
+            let hwInsets = WuxiaScreenMetrics.windowSafeAreaInsets
+            let topSafe = max(screenGeo.safeAreaInsets.top, hwInsets.top)
+            let bottomSafe = max(screenGeo.safeAreaInsets.bottom, hwInsets.bottom)
+            let topOverlayPad = max(12, topSafe + 4)
 
-            switch store.sessionStage {
-            case .unauthenticated:
-                AuthContainerView(store: store)
-            case .roleSelection:
-                RoleSelectionView(store: store)
-            case .inWorld:
-                MainTabShellView(store: store)
-            }
+            ZStack(alignment: .top) {
+                WuxiaTheme.canvasBackground
+                    .ignoresSafeArea()
 
-            // 断线自动热重连顶部悬浮胶囊
-            if case let .reconnecting(attempt) = store.connectionPhase, store.sessionStage != .unauthenticated {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text("江湖驿站重连中（第 \(attempt) 次）…")
-                        .font(WuxiaTheme.captionFont.weight(.semibold))
-                        .foregroundStyle(WuxiaTheme.primaryInk)
+                switch store.sessionStage {
+                case .unauthenticated:
+                    AuthContainerView(store: store)
+                        .padding(.top, topSafe)
+                        .padding(.bottom, bottomSafe)
+                case .roleSelection:
+                    RoleSelectionView(store: store)
+                        .padding(.top, topSafe)
+                        .padding(.bottom, bottomSafe)
+                case .inWorld:
+                    MainTabShellView(
+                        store: store,
+                        topSafeInset: topSafe,
+                        bottomSafeInset: bottomSafe
+                    )
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.8))
-                .padding(.top, 6)
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
 
-            // 比武切磋 / 组队邀请全局悬浮提醒 (`type: "warn"`)
-            if let warn = store.activeWarnToast {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .top) {
-                        Image(systemName: "bell.badge.fill")
-                            .foregroundStyle(WuxiaTheme.cinnabarRed)
-                        Text(MudRichText.parse(warn.rawContent).attributed)
-                            .font(WuxiaTheme.subheadlineFont)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button {
-                            if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
-                                store.sendCommand("quxiao", fromAutomation: true)
-                            }
-                            store.activeWarnToast = nil
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(WuxiaTheme.secondaryInk)
-                                .frame(width: 44, height: 44)
-                        }
-                        .buttonStyle(.plain)
+                if store.sessionStage != .inWorld {
+                    InGameTimeBatteryStrip(topSafeInset: topSafe)
+                        .allowsHitTesting(false)
+                }
+
+                // 断线自动热重连顶部悬浮胶囊
+                if case let .reconnecting(attempt) = store.connectionPhase, store.sessionStage != .unauthenticated {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("江湖驿站重连中（第 \(attempt) 次）…")
+                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                            .foregroundStyle(WuxiaTheme.primaryInk)
                     }
-                    if !warn.commands.isEmpty {
-                        HStack(spacing: 10) {
-                            ForEach(warn.commands) { btn in
-                                WuxiaActionChip(btn.name, style: .primary) {
-                                    store.sendCommand(btn.cmd)
-                                    store.activeWarnToast = nil
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.regularMaterial, in: Capsule())
+                    .overlay(Capsule().strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.8))
+                    .padding(.top, topOverlayPad)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                // 比武切磋 / 组队邀请全局悬浮提醒 (`type: "warn"`)
+                if let warn = store.activeWarnToast {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top) {
+                            Image(systemName: "bell.badge.fill")
+                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                            Text(MudRichText.parse(warn.rawContent).attributed)
+                                .font(WuxiaTheme.subheadlineFont)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button {
+                                if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
+                                    store.sendCommand("quxiao", fromAutomation: true)
+                                }
+                                store.activeWarnToast = nil
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.title3)
+                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    .frame(width: 44, height: 44)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        if !warn.commands.isEmpty {
+                            HStack(spacing: 10) {
+                                ForEach(warn.commands) { btn in
+                                    WuxiaActionChip(btn.name, style: .primary) {
+                                        store.sendCommand(btn.cmd)
+                                        store.activeWarnToast = nil
+                                    }
                                 }
                             }
                         }
                     }
+                    .padding(14)
+                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 1)
+                    )
+                    .padding(.horizontal, 16)
+                    .padding(.top, topOverlayPad)
+                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
                 }
-                .padding(14)
-                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 1)
-                )
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
-            }
 
             // 重伤身亡复活遮罩 (`type: "die"`)
             if store.isDead && store.sessionStage == .inWorld {
@@ -163,7 +278,12 @@ struct RootView: View {
                 .frame(maxHeight: .infinity, alignment: .center)
                 .shadow(color: .black.opacity(0.28), radius: 18, y: 6)
             }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .ignoresSafeArea(.container, edges: [.top, .bottom])
         }
+        .statusBarHidden(true)
+        .persistentSystemOverlays(.hidden)
         .onChange(of: store.pendingInputPrompt?.id) { _, _ in
             if store.pendingInputPrompt != nil {
                 promptInputDraft = ""
@@ -187,43 +307,47 @@ struct RootView: View {
 /// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
+    var topSafeInset: CGFloat = 0
+    var bottomSafeInset: CGFloat = 0
 
     var body: some View {
-        GeometryReader { geo in
-            let bottomSafe = geo.safeAreaInsets.bottom
-            VStack(spacing: 0) {
-                GeometryReader { contentGeo in
-                    ZStack {
-                        // 1. 底层始终保持「江湖」主界面在线渲染，四周留出实时场景与战报视野
-                        JianghuTabView(store: store)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            GeometryReader { contentGeo in
+                ZStack {
+                    // 1. 底层始终保持「江湖」主界面在线渲染，顶底全屏贯通无断层
+                    JianghuTabView(store: store, topSafeInset: topSafeInset)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                        // 2. 点击非「江湖」分页时，居中弹出非全屏圆角悬浮小窗
-                        if store.selectedTab != .jianghu {
-                            Color.black.opacity(0.36)
-                                .contentShape(Rectangle())
-                                .onTapGesture {
-                                    closeFloatingPanel()
-                                }
-                                .transition(.opacity)
+                    // 2. 点击非「江湖」分页时，居中弹出非全屏圆角悬浮小窗
+                    if store.selectedTab != .jianghu {
+                        Color.black.opacity(0.36)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                closeFloatingPanel()
+                            }
+                            .transition(.opacity)
 
-                            floatingModalCard(
-                                for: store.selectedTab,
-                                availableSize: contentGeo.size
+                        floatingModalCard(
+                            for: store.selectedTab,
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
                             )
-                            .transition(.scale(scale: 0.95).combined(with: .opacity))
-                        }
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(.easeOut(duration: 0.18), value: store.selectedTab)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                twoRowCompactDockBar(bottomSafeInset: bottomSafe)
+                .animation(.easeOut(duration: 0.18), value: store.selectedTab)
             }
-            .ignoresSafeArea(.container, edges: .bottom)
-            .ignoresSafeArea(.keyboard, edges: .bottom)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            twoRowCompactDockBar(bottomSafeInset: bottomSafeInset)
         }
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
+        .ignoresSafeArea(.keyboard, edges: .bottom)
         // NPC 商铺与师父授业在当前所处页面直接弹出半高抽屉
         .sheet(isPresented: $store.isShowingVendorSheet) {
             VendorShopSheet(store: store)
