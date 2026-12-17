@@ -150,48 +150,141 @@ struct RootView: View {
                     .transition(.move(edge: .top).combined(with: .opacity))
                 }
 
-                // 比武切磋 / 组队邀请全局悬浮提醒 (`type: "warn"`)
+                // 比武切磋 / 组队邀请 / 飞鸽续接任务弹窗 (`type: "warn"`)
                 if let warn = store.activeWarnToast {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(alignment: .top) {
-                            Image(systemName: "bell.badge.fill")
-                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                    if warn.kind == "quest_next" && store.sessionStage == .inWorld {
+                        Color.black.opacity(0.45)
+                            .ignoresSafeArea()
+                            .onTapGesture {
+                                store.activeWarnToast = nil
+                            }
+
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack(spacing: 10) {
+                                SealStatusBadge("签", isAlert: false)
+                                Text(warn.title.isEmpty ? "府衙飞鸽传书" : warn.title)
+                                    .font(WuxiaTheme.titleSerifFont)
+                                    .foregroundStyle(WuxiaTheme.bronzeGold)
+                                Spacer()
+                                Button {
+                                    store.activeWarnToast = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        .frame(width: 34, height: 34)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Divider()
+
                             Text(MudRichText.parse(warn.rawContent).attributed)
                                 .font(WuxiaTheme.subheadlineFont)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            Button {
-                                if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
-                                    store.sendCommand("quxiao", fromAutomation: true)
-                                }
-                                store.activeWarnToast = nil
-                            } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.title3)
-                                    .foregroundStyle(WuxiaTheme.secondaryInk)
-                                    .frame(width: 44, height: 44)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        if !warn.commands.isEmpty {
-                            HStack(spacing: 10) {
-                                ForEach(warn.commands) { btn in
-                                    WuxiaActionChip(btn.name, style: .primary) {
+                                .lineSpacing(4)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            VStack(spacing: 9) {
+                                ForEach(Array(warn.commands.enumerated()), id: \.element.id) { idx, btn in
+                                    let isPrimary = idx == 0
+                                    let isGold = idx == 1
+                                    Button {
+                                        WuxiaHaptics.lightTap()
                                         store.sendCommand(btn.cmd)
                                         store.activeWarnToast = nil
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Image(systemName: isPrimary ? "paperplane.fill" : (isGold ? "scroll.fill" : "building.columns.fill"))
+                                                .font(.caption.weight(.bold))
+                                            Text(btn.name)
+                                                .font(WuxiaTheme.subheadlineFont.weight(.bold))
+                                        }
+                                        .foregroundStyle(isPrimary ? .white : (isGold ? WuxiaTheme.bronzeGold : WuxiaTheme.primaryInk))
+                                        .frame(maxWidth: .infinity, minHeight: 40)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .fill(
+                                                    isPrimary
+                                                        ? WuxiaTheme.cinnabarRed
+                                                        : (isGold ? WuxiaTheme.bronzeGold.opacity(0.15) : WuxiaTheme.elevatedSlotBackground)
+                                                )
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                                                .strokeBorder(
+                                                    isPrimary
+                                                        ? WuxiaTheme.cinnabarRed
+                                                        : (isGold ? WuxiaTheme.bronzeGold.opacity(0.55) : WuxiaTheme.hairlineBorder),
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                Button {
+                                    WuxiaHaptics.lightTap()
+                                    store.activeWarnToast = nil
+                                } label: {
+                                    Text("暂缓接令（留在原地调息）")
+                                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                                        .foregroundStyle(WuxiaTheme.mutedInk)
+                                        .frame(maxWidth: .infinity, minHeight: 32)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(18)
+                        .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.65), lineWidth: 1.2)
+                        )
+                        .padding(.horizontal, 26)
+                        .frame(maxHeight: .infinity, alignment: .center)
+                        .shadow(color: .black.opacity(0.38), radius: 18, y: 6)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .top) {
+                                Image(systemName: "bell.badge.fill")
+                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                Text(MudRichText.parse(warn.rawContent).attributed)
+                                    .font(WuxiaTheme.subheadlineFont)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Button {
+                                    if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
+                                        store.sendCommand("quxiao", fromAutomation: true)
+                                    }
+                                    store.activeWarnToast = nil
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.title3)
+                                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                            if !warn.commands.isEmpty {
+                                HStack(spacing: 10) {
+                                    ForEach(warn.commands) { btn in
+                                        WuxiaActionChip(btn.name, style: .primary) {
+                                            store.sendCommand(btn.cmd)
+                                            store.activeWarnToast = nil
+                                        }
                                     }
                                 }
                             }
                         }
+                        .padding(14)
+                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 1)
+                        )
+                        .padding(.horizontal, 16)
+                        .padding(.top, topOverlayPad)
+                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
                     }
-                    .padding(14)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 1)
-                    )
-                    .padding(.horizontal, 16)
-                    .padding(.top, topOverlayPad)
-                    .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
                 }
 
             // 重伤身亡复活遮罩 (`type: "die"`)

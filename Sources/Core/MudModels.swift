@@ -105,6 +105,10 @@ public struct MudRoomEntity: Identifiable, Equatable, Sendable {
     public var isFollower: Bool
     public var isTrader: Bool
     public var isGroundObject: Bool = false
+    public var questOwnerId: String = ""
+    public var questTag: String = ""
+    public var worldBossLevel: Int = 0
+    public var isHostileInvader: Bool = false
     public var hp: Int
     public var maxHp: Int
     public var mp: Int
@@ -138,7 +142,21 @@ public struct MudWarnToast: Identifiable, Equatable, Sendable {
     public let id = UUID()
     public let rawContent: String
     public let commands: [MudCommandButton]
+    public let kind: String
+    public let title: String
     public let createdAt = Date()
+
+    public init(
+        rawContent: String,
+        commands: [MudCommandButton],
+        kind: String = "",
+        title: String = ""
+    ) {
+        self.rawContent = rawContent
+        self.commands = commands
+        self.kind = kind
+        self.title = title
+    }
 }
 
 /// 服务端 `wait_input` 交互输入弹窗模型（洗髓丹 / 先天属性分配 / 改名符 / 追杀令 / 铁匠锻造 / 神兵题名）

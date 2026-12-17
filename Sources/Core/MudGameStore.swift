@@ -845,6 +845,12 @@ public final class MudGameStore {
                     if data["f"].isNull { entity.isFollower = old.isFollower }
                     if data["l"].isNull { entity.isTrader = old.isTrader }
                     if data["o"].isNull && data["hp"].isNull { entity.isGroundObject = old.isGroundObject }
+                    if data["qtarget"].isNull {
+                        entity.questOwnerId = old.questOwnerId
+                        entity.questTag = old.questTag
+                    }
+                    if data["wboss"].isNull { entity.worldBossLevel = old.worldBossLevel }
+                    if data["hostile"].isNull { entity.isHostileInvader = old.isHostileInvader }
                     roomEntities[idx] = entity
                 } else {
                     roomEntities.append(entity)
@@ -1053,12 +1059,16 @@ public final class MudGameStore {
 
         case "warn":
             let cmds = parseCommandButtons(data["cmds"])
+            let kind = data["kind"].stringValue
+            let title = MudRichText.stripAllTags(data["title"].stringValue)
             let toast = MudWarnToast(
                 rawContent: data["content"].stringValue,
-                commands: cmds
+                commands: cmds,
+                kind: kind,
+                title: title
             )
             activeWarnToast = toast
-            WuxiaHaptics.notify(.warning)
+            WuxiaHaptics.notify(kind == "quest_next" ? .success : .warning)
             if cmds.isEmpty, let autoMs = data["time"].int, autoMs > 0 {
                 let toastId = toast.id
                 let delayNs = UInt64(max(1000, min(autoMs, 15000))) * 1_000_000
@@ -2263,6 +2273,14 @@ public final class MudGameStore {
         }
     }
 
+    public func isMyQuestTarget(_ entity: MudRoomEntity) -> Bool {
+        !playerId.isEmpty && !entity.questOwnerId.isEmpty && entity.questOwnerId == playerId
+    }
+
+    public func isMyRealmBoss(_ entity: MudRoomEntity) -> Bool {
+        realmLevel > 0 && entity.worldBossLevel == realmLevel
+    }
+
     private func parseRoomEntity(_ raw: MudJSONValue) -> MudRoomEntity? {
         guard let obj = raw.object, let idVal = obj["id"]?.string, !idVal.isEmpty else { return nil }
         let rawName = obj["name"]?.stringValue ?? "未知"
@@ -2278,6 +2296,10 @@ public final class MudGameStore {
             isFollower: obj["f"]?.boolValue ?? false,
             isTrader: obj["l"]?.boolValue ?? false,
             isGroundObject: isGround,
+            questOwnerId: obj["qtarget"]?.stringValue ?? "",
+            questTag: obj["qtag"]?.stringValue ?? "",
+            worldBossLevel: obj["wboss"]?.intValue ?? 0,
+            isHostileInvader: obj["hostile"]?.boolValue ?? false,
             hp: obj["hp"]?.int ?? (isGround ? 0 : 100),
             maxHp: max(1, obj["max_hp"]?.int ?? 100),
             mp: obj["mp"]?.int ?? (isGround ? 0 : 100),

@@ -15,10 +15,30 @@ struct EntityInteractionSheet: View {
         GridItem(.flexible(), spacing: 10)
     ]
 
+    private var isMyQuestTarget: Bool {
+        guard let live = liveEntity else { return false }
+        return store.isMyQuestTarget(live)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    if isMyQuestTarget {
+                        HStack(spacing: 8) {
+                            Image(systemName: "scope")
+                                .font(.subheadline.weight(.black))
+                                .foregroundStyle(.white)
+                            Text("海捕飞签目标 · 此人正是你奉命缉拿的要犯")
+                                .font(WuxiaTheme.captionFont.weight(.bold))
+                                .foregroundStyle(.white)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+
                     WuxiaCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text(MudRichText.parse(detail.rawName).attributed)
@@ -40,6 +60,26 @@ struct EntityInteractionSheet: View {
                                     .lineSpacing(4)
                             }
                         }
+                    }
+
+                    if isMyQuestTarget && !detail.id.isEmpty {
+                        Button {
+                            WuxiaHaptics.heavySkillCast()
+                            store.sendCommand("kill \(detail.id)")
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 8) {
+                                Image(systemName: "bolt.shield.fill")
+                                    .font(.subheadline.weight(.bold))
+                                Text("拔刃缉拿（立即击杀目标）")
+                                    .font(WuxiaTheme.subheadlineFont.weight(.bold))
+                            }
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(WuxiaTheme.cinnabarRed, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .shadow(color: WuxiaTheme.cinnabarRed.opacity(0.35), radius: 6, y: 2)
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     if !detail.commands.isEmpty {

@@ -370,13 +370,32 @@ struct JianghuTabView: View {
         return raw
     }
 
-    // MARK: - 3. 房间人物/怪物紧凑横条（智能提取角色真名，杜绝「普通百姓...」截断）
+    // MARK: - 3. 房间人物/怪物紧凑横条（专属任务目标自动置顶并醒目高亮）
+
+    private var prioritizedRoomEntities: [MudRoomEntity] {
+        store.roomEntities.enumerated().sorted { lhs, rhs in
+            let p0 = entitySortPriority(lhs.element)
+            let p1 = entitySortPriority(rhs.element)
+            if p0 != p1 { return p0 < p1 }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
+    private func entitySortPriority(_ e: MudRoomEntity) -> Int {
+        if store.isMyQuestTarget(e) { return 0 }
+        if store.isMyRealmBoss(e) { return 1 }
+        if e.isHostileInvader { return 2 }
+        if e.id == store.playerId { return 3 }
+        return 4
+    }
 
     private var roomEntitiesStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 7) {
-                ForEach(store.roomEntities) { entity in
+                ForEach(prioritizedRoomEntities) { entity in
                     let isSelf = entity.id == store.playerId
+                    let isQuestTarget = store.isMyQuestTarget(entity)
+                    let isRealmBoss = store.isMyRealmBoss(entity)
                     Button {
                         WuxiaHaptics.lightTap()
                         if isSelf {
@@ -397,17 +416,32 @@ struct JianghuTabView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 4) {
-                                Text(roleBadgeTag(for: entity, isSelf: isSelf))
-                                    .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(roleBadgeColor(for: entity, isSelf: isSelf), in: RoundedRectangle(cornerRadius: 4))
+                                HStack(spacing: 2) {
+                                    if isQuestTarget {
+                                        Image(systemName: "scope")
+                                            .font(.system(size: 9.5, weight: .black))
+                                    }
+                                    Text(roleBadgeTag(for: entity, isSelf: isSelf))
+                                        .font(.caption2.weight(.heavy))
+                                }
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, isQuestTarget ? 6 : 5)
+                                .padding(.vertical, 1.5)
+                                .background(roleBadgeColor(for: entity, isSelf: isSelf), in: RoundedRectangle(cornerRadius: 4))
 
                                 Text(compactEntityDisplayName(for: entity, isSelf: isSelf))
-                                    .font(WuxiaTheme.subheadlineFont)
+                                    .font(isQuestTarget ? WuxiaTheme.subheadlineFont.weight(.bold) : WuxiaTheme.subheadlineFont)
                                     .foregroundStyle(entityNameColor(for: entity, isSelf: isSelf))
                                     .lineLimit(1)
+
+                                if isQuestTarget {
+                                    Text("目标")
+                                        .font(.system(size: 9.5, weight: .heavy))
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 0.5)
+                                        .background(WuxiaTheme.bronzeGold.opacity(0.18), in: Capsule())
+                                }
                             }
                             if !entity.isGroundObject {
                                 VitalsDualBar(
@@ -426,12 +460,25 @@ struct JianghuTabView: View {
                         }
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .frame(minWidth: 104, maxWidth: 160, minHeight: 36, maxHeight: 38, alignment: .leading)
-                        .background(WuxiaTheme.cardBackground, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        .frame(minWidth: isQuestTarget ? 124 : 104, maxWidth: isQuestTarget ? 186 : 160, minHeight: 36, maxHeight: 38, alignment: .leading)
+                        .background(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .fill(
+                                    isQuestTarget
+                                        ? WuxiaTheme.cinnabarRed.opacity(0.18)
+                                        : (isRealmBoss ? WuxiaTheme.bronzeGold.opacity(0.12) : WuxiaTheme.cardBackground)
+                                )
+                        )
                         .overlay(
                             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                .strokeBorder(isSelf ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.hairlineBorder, lineWidth: 1)
+                                .strokeBorder(
+                                    isQuestTarget
+                                        ? WuxiaTheme.cinnabarRed
+                                        : (isRealmBoss ? WuxiaTheme.bronzeGold.opacity(0.8) : (isSelf ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.hairlineBorder)),
+                                    lineWidth: isQuestTarget ? 1.6 : 1.0
+                                )
                         )
+                        .shadow(color: isQuestTarget ? WuxiaTheme.cinnabarRed.opacity(0.35) : .clear, radius: 4, y: 1)
                     }
                     .buttonStyle(.plain)
                 }
@@ -450,12 +497,18 @@ struct JianghuTabView: View {
     }
 
     private func entityNameColor(for entity: MudRoomEntity, isSelf: Bool) -> Color {
+        if store.isMyQuestTarget(entity) { return .white }
+        if store.isMyRealmBoss(entity) { return WuxiaTheme.bronzeGold }
+        if entity.isHostileInvader { return WuxiaTheme.cinnabarRed }
         if isSelf { return WuxiaTheme.bronzeGold }
         if entity.isMaster || entity.isTrader { return WuxiaTheme.jadeGreen }
         return WuxiaTheme.primaryInk
     }
 
     private func roleBadgeTag(for e: MudRoomEntity, isSelf: Bool) -> String {
+        if store.isMyQuestTarget(e) { return e.questTag.isEmpty ? "缉拿" : e.questTag }
+        if store.isMyRealmBoss(e) { return "首领" }
+        if e.isHostileInvader { return "敌军" }
         if isSelf { return "己" }
         if e.isGroundObject { return "物" }
         if e.isMaster { return "师" }
@@ -466,6 +519,9 @@ struct JianghuTabView: View {
     }
 
     private func roleBadgeColor(for e: MudRoomEntity, isSelf: Bool) -> Color {
+        if store.isMyQuestTarget(e) { return WuxiaTheme.cinnabarRed }
+        if store.isMyRealmBoss(e) { return WuxiaTheme.bronzeGold }
+        if e.isHostileInvader { return WuxiaTheme.cinnabarRed.opacity(0.88) }
         if isSelf { return WuxiaTheme.bronzeGold }
         if e.isGroundObject { return WuxiaTheme.mutedInk }
         if e.isMaster { return WuxiaTheme.cinnabarRed }

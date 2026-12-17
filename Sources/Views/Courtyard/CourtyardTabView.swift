@@ -184,6 +184,7 @@ struct TasksTabView: View {
                                     .frame(maxWidth: .infinity, alignment: .center)
                             } else {
                                 ForEach(store.tasks) { t in
+                                    let hasActiveYamenChase = store.tasks.contains(where: { $0.id == "yamen2" && $0.state == 1 })
                                     WuxiaCard(padding: 11) {
                                         VStack(alignment: .leading, spacing: 6) {
                                             HStack {
@@ -202,6 +203,32 @@ struct TasksTabView: View {
                                             }
                                             Text(MudRichText.parse(t.rawDesc).attributed)
                                                 .font(WuxiaTheme.logBodyFont)
+
+                                            if t.id == "yamen2" && t.state == 1 {
+                                                HStack(spacing: 8) {
+                                                    WuxiaActionChip("轻功追缉", systemImage: "paperplane.fill", style: .primary) {
+                                                        store.sendCommand("goto yamen2")
+                                                        store.selectedTab = .jianghu
+                                                    }
+                                                    WuxiaActionChip("焚签搁置", style: .secondary) {
+                                                        store.sendCommand("task yamen2 giveup")
+                                                    }
+                                                    Spacer()
+                                                }
+                                                .padding(.top, 2)
+                                            } else if t.id == "yamen" && !hasActiveYamenChase {
+                                                HStack(spacing: 8) {
+                                                    WuxiaActionChip("飞鸽领签并追缉", systemImage: "paperplane.fill", style: .gold) {
+                                                        store.sendCommand("task yamen2 next_go")
+                                                        store.selectedTab = .jianghu
+                                                    }
+                                                    WuxiaActionChip("就地领签", systemImage: "scroll.fill", style: .secondary) {
+                                                        store.sendCommand("task yamen2 next")
+                                                    }
+                                                    Spacer()
+                                                }
+                                                .padding(.top, 2)
+                                            }
                                         }
                                     }
                                 }
