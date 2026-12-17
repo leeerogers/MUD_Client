@@ -23,6 +23,7 @@ struct ShenxingSheet: View {
         PresetTarget(key: "@home", title: "回住宅", subtitle: "私人府邸", icon: "house.fill", accent: WuxiaTheme.jadeGreen),
         PresetTarget(key: "@master", title: "寻师父", subtitle: "请教武学", icon: "person.crop.circle.badge.checkmark", accent: WuxiaTheme.bronzeGold),
         PresetTarget(key: "@mpguanli", title: "门派后勤", subtitle: "师门任务", icon: "shippingbox.fill", accent: WuxiaTheme.bronzeGold),
+        PresetTarget(key: "@ddz", title: "首席请安", subtitle: "同门问候", icon: "hand.raised.fill", accent: WuxiaTheme.bronzeGold),
         PresetTarget(key: "@banghui", title: "回帮会", subtitle: "帮派驻地", icon: "person.3.fill", accent: WuxiaTheme.qiAzure),
         PresetTarget(key: "yz/ymzhengting", title: "衙门正厅", subtitle: "程药发", icon: "building.columns.fill", accent: WuxiaTheme.cinnabarRed),
         PresetTarget(key: "@yamen2", title: "追捕逃犯", subtitle: "一键追踪", icon: "scope", accent: WuxiaTheme.cinnabarRed),

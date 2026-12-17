@@ -1,14 +1,13 @@
 import SwiftUI
 
-// MARK: - 1. 「秘境」独立一级分页（七大门派快行 | 秘境副本挑战 | 九州地界，`dialog: "jh"`）
+// MARK: - 1. 「副本」独立一级分页（历练副本挑战 | 禁地副本，`dialog: "jh"`）
 
 struct JhFastTravelTabView: View {
     @Bindable var store: MudGameStore
-    @State private var jhCategory: String = "fam"
+    @State private var jhCategory: String = "fb"
 
     private var currentItems: [String] {
         switch jhCategory {
-        case "fam": return store.jhFamilies
         case "ar": return store.jhAreas
         default: return store.jhDungeons
         }
@@ -16,133 +15,120 @@ struct JhFastTravelTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    let shortcuts: [(title: String, icon: String, cmd: String)] = [
-                        ("回住宅", "house.fill", "goto home"),
-                        ("寻师父", "person.crop.circle.badge.checkmark", "goto fam1"),
-                        ("门派后勤", "building.columns.fill", "goto fam2"),
-                        ("首席请安", "hand.raised.fill", "goto ddz"),
-                        ("武道塔", "flame.fill", "goto wd1"),
-                        ("去矿山", "hammer.fill", "goto kuang")
-                    ]
-                    ForEach(0..<shortcuts.count, id: \.self) { idx in
-                        let item = shortcuts[idx]
-                        WuxiaActionChip(item.title, systemImage: item.icon, style: .gold) {
-                            store.sendCommand(item.cmd)
-                            store.selectedTab = .jianghu
-                        }
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.top, 7)
-                .padding(.bottom, 3)
+            Picker("副本分类", selection: $jhCategory) {
+                Text("历练副本").tag("fb")
+                Text("禁地副本").tag("ar")
             }
-            .fixedSize(horizontal: false, vertical: true)
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
             .background(WuxiaTheme.cardBackground)
 
-            Picker("秘境分类", selection: $jhCategory) {
-                    Text("七大门派").tag("fam")
-                    Text("秘境副本").tag("fb")
-                    Text("九州地界").tag("ar")
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 7)
-                .background(WuxiaTheme.cardBackground)
+            Divider()
 
-                Divider()
-
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if let detail = store.jhSelectedDetail, detail.category == jhCategory {
-                            WuxiaCard(padding: 12) {
-                                VStack(alignment: .leading, spacing: 8) {
-                                    HStack {
-                                        Text(detail.title)
-                                            .font(WuxiaTheme.titleSerifFont)
-                                        Spacer()
-                                        if let sp = detail.staminaCost {
-                                            Text("精力消耗：\(sp)")
-                                                .font(WuxiaTheme.captionFont)
-                                                .foregroundStyle(WuxiaTheme.bronzeGold)
-                                        }
-                                    }
-                                    Text(MudRichText.parse(detail.rawDesc).attributed)
-                                        .font(WuxiaTheme.logBodyFont)
-                                    if !detail.rawReward.isEmpty {
-                                        Text(MudRichText.parse(detail.rawReward).attributed)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let detail = store.jhSelectedDetail, detail.category == jhCategory {
+                        WuxiaCard(padding: 12) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(detail.title)
+                                        .font(WuxiaTheme.titleSerifFont)
+                                    Spacer()
+                                    if let sp = detail.staminaCost {
+                                        Text("精力消耗：\(sp)")
                                             .font(WuxiaTheme.captionFont)
+                                            .foregroundStyle(WuxiaTheme.bronzeGold)
                                     }
-                                    ForEach(Array(detail.statusLines.enumerated()), id: \.offset) { sIdx, line in
-                                        HStack {
-                                            Text(line)
-                                                .font(.caption2)
-                                                .foregroundStyle(WuxiaTheme.secondaryInk)
-                                            Spacer()
-                                            if jhCategory == "fb" {
-                                                Button("首通名录") {
-                                                    store.sendCommand("cr2 \(detail.index) \(sIdx)")
-                                                    store.selectedTab = .jianghu
-                                                }
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                                }
+                                Text(MudRichText.parse(detail.rawDesc).attributed)
+                                    .font(WuxiaTheme.logBodyFont)
+                                if !detail.rawReward.isEmpty {
+                                    Text(MudRichText.parse(detail.rawReward).attributed)
+                                        .font(WuxiaTheme.captionFont)
+                                }
+                                ForEach(Array(detail.statusLines.enumerated()), id: \.offset) { sIdx, line in
+                                    HStack {
+                                        Text(line)
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        Spacer()
+                                        if jhCategory == "fb" {
+                                            Button("首通名录") {
+                                                store.sendCommand("cr2 \(detail.index) \(sIdx)")
+                                                store.selectedTab = .jianghu
                                             }
+                                            .font(.caption2.weight(.semibold))
+                                            .foregroundStyle(WuxiaTheme.bronzeGold)
                                         }
                                     }
+                                }
 
-                                    ScrollView(.horizontal, showsIndicators: false) {
-                                        HStack(spacing: 8) {
-                                            if jhCategory == "fb" && !detail.diffs.isEmpty {
-                                                let diffLabels = ["普通历练", "困难挑战", "组队模式"]
-                                                ForEach(0..<min(3, detail.diffs.count), id: \.self) { dIdx in
-                                                    if detail.diffs[dIdx] != 0 {
-                                                        WuxiaActionChip(diffLabels[dIdx], style: dIdx == 2 ? .danger : .primary) {
-                                                            store.sendCommand("jh fb \(detail.index) start\(dIdx + 1)")
-                                                            store.selectedTab = .jianghu
-                                                        }
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        if jhCategory == "fb" && !detail.diffs.isEmpty {
+                                            let diffLabels = ["普通历练", "困难挑战", "组队模式"]
+                                            ForEach(0..<min(3, detail.diffs.count), id: \.self) { dIdx in
+                                                if detail.diffs[dIdx] != 0 {
+                                                    WuxiaActionChip(diffLabels[dIdx], style: dIdx == 2 ? .danger : .primary) {
+                                                        store.sendCommand("jh fb \(detail.index) start\(dIdx + 1)")
+                                                        store.selectedTab = .jianghu
                                                     }
                                                 }
-                                            } else {
-                                                WuxiaActionChip("动身前往", systemImage: "location.fill", style: .primary) {
-                                                    store.sendCommand("jh \(jhCategory) \(detail.index) start")
-                                                    store.selectedTab = .jianghu
-                                                }
                                             }
-                                            ForEach(detail.actions) { act in
-                                                WuxiaActionChip(act.name, style: .gold) {
-                                                    store.sendCommand(act.cmd)
-                                                    store.selectedTab = .jianghu
-                                                }
+                                        } else {
+                                            WuxiaActionChip("进入副本", systemImage: "shield.lefthalf.filled", style: .primary) {
+                                                store.sendCommand("jh \(jhCategory) \(detail.index) start")
+                                                store.selectedTab = .jianghu
                                             }
                                         }
-                                        .padding(.vertical, 2)
+                                        ForEach(detail.actions) { act in
+                                            WuxiaActionChip(act.name, style: .gold) {
+                                                store.sendCommand(act.cmd)
+                                                store.selectedTab = .jianghu
+                                            }
+                                        }
                                     }
-                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.vertical, 2)
                                 }
+                                .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                    }
 
+                    if currentItems.isEmpty {
+                        Text("暂无已开放的副本名录")
+                            .font(WuxiaTheme.captionFont)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.top, 28)
+                    } else {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(Array(currentItems.enumerated()), id: \.offset) { idx, name in
-                                let isLockedFb = jhCategory == "fb" && store.jhUnlockChapter > 0 && idx > store.jhUnlockChapter
+                                let isLockedFb = jhCategory == "fb" && idx > store.jhUnlockChapter
                                 WuxiaActionChip(
                                     name,
                                     systemImage: isLockedFb ? "lock.fill" : nil,
                                     style: .secondary
                                 ) {
                                     store.jhSelectedDetail = MudJhDetail(
-                                        category: jhCategory, index: idx, title: name, rawDesc: "正在读取情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
+                                        category: jhCategory, index: idx, title: name, rawDesc: "正在读取副本情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
                                     )
                                     store.sendCommand("jh \(jhCategory) \(idx)")
                                 }
                             }
                         }
                     }
-                    .padding(14)
                 }
+                .padding(14)
+            }
         }
         .background(WuxiaTheme.canvasBackground)
+        .onAppear {
+            if store.jhSelectedDetail?.category == "fam" {
+                store.jhSelectedDetail = nil
+            }
+        }
     }
 }
 

@@ -9,7 +9,7 @@ public enum MudSessionStage: Equatable, Sendable {
     case inWorld
 }
 
-/// 底部双排十格紧凑导航分页（第一排：江湖/人物/武学/坊市/秘境；第二排：将原门庭拆分为 历练/信箱/社交/榜单/机关 独立直达）
+/// 底部双排十格紧凑导航分页（第一排：江湖/人物/武学/坊市/副本；第二排：将原门庭拆分为 历练/信箱/社交/榜单/机关 独立直达）
 public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     // 第一排
     case jianghu = 0
@@ -35,7 +35,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .characterPack: return "人物"
         case .martial: return "武学"
         case .market: return "坊市"
-        case .realms: return "秘境"
+        case .realms: return "副本"
         case .tasks: return "历练"
         case .mail: return "信箱"
         case .social: return "社交"
@@ -50,7 +50,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .characterPack: return "person.crop.square"
         case .martial: return "figure.martial.arts"
         case .market: return "storefront"
-        case .realms: return "paperplane"
+        case .realms: return "shield.lefthalf.filled"
         case .tasks: return "scroll"
         case .mail: return "envelope"
         case .social: return "person.2"
@@ -1804,14 +1804,14 @@ public final class MudGameStore {
             jhUnlockChapter = unl
         }
         if let desc = data["desc"].string, let idx = data["index"].int {
-            let cat = jhSelectedDetail?.category ?? "fb"
+            let cat = data["t"].string ?? jhSelectedDetail?.category ?? "fb"
             let titleList: [String]
             switch cat {
             case "fam": titleList = jhFamilies
             case "ar": titleList = jhAreas
             default: titleList = jhDungeons
             }
-            let title = (idx >= 0 && idx < titleList.count) ? titleList[idx] : "江湖秘境"
+            let title = (idx >= 0 && idx < titleList.count) ? titleList[idx] : "江湖副本"
             let actions = (data["actions"].array ?? []).compactMap { row -> MudCommandButton? in
                 guard let cols = row.array, cols.count >= 2 else { return nil }
                 return MudCommandButton(name: MudRichText.stripAllTags(cols[1].stringValue), cmd: cols[0].stringValue)

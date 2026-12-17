@@ -180,7 +180,7 @@ struct RootView: View {
 
 /// 底部双排十格紧凑导航壳层 + 居中圆角悬浮小窗：
 /// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击其余 9 个分页在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
-/// 第一排：江湖 · 人物 · 武学 · 坊市 · 秘境
+/// 第一排：江湖 · 人物 · 武学 · 坊市 · 副本
 /// 第二排：历练 · 信箱 · 社交 · 榜单 · 机关
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
@@ -260,7 +260,7 @@ struct MainTabShellView: View {
         case .market:
             return "江湖坊市"
         case .realms:
-            return "快行与秘境"
+            return "江湖副本"
         case .tasks:
             return "江湖历练"
         case .mail:
