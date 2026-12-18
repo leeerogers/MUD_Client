@@ -507,19 +507,45 @@ struct MeridianCultivationView: View {
                         .foregroundStyle(WuxiaTheme.bronzeGold)
                 }
 
-                if jm.xtongrenCount + jm.dtongrenCount > 0 {
+                if !jm.daDone && (jm.xtongrenCount + jm.dtongrenCount > 0) {
+                    let canAppraiseNow = jm.xiaoDone
+                        ? (jm.dtongrenCount > 0 || jm.xtongrenCount >= 5)
+                        : (jm.xtongrenCount > 0)
+                    let appraiseBannerText: String = {
+                        if !jm.xiaoDone {
+                            if jm.xtongrenCount > 0 {
+                                let holdNote = jm.dtongrenCount > 0 ? "（大铜人×\(jm.dtongrenCount)留待大周天）" : ""
+                                return "小周天待开光：无名小铜人 ×\(jm.xtongrenCount)\(holdNote)"
+                            } else {
+                                return "无名大铜人 ×\(jm.dtongrenCount)（当前为小周天，留待大周天开光）"
+                            }
+                        } else {
+                            let conv = jm.xtongrenCount / 5
+                            let smallNote: String
+                            if jm.xtongrenCount == 0 {
+                                smallNote = ""
+                            } else if conv > 0 {
+                                smallNote = " · 小铜人×\(jm.xtongrenCount)（自动升炼×\(conv)）"
+                            } else {
+                                smallNote = " · 小铜人×\(jm.xtongrenCount)（满5尊升炼）"
+                            }
+                            return "大周天待开光：无名大铜人 ×\(jm.dtongrenCount)\(smallNote)"
+                        }
+                    }()
                     HStack(spacing: 8) {
                         Image(systemName: "sparkles")
                             .font(.caption)
                             .foregroundStyle(WuxiaTheme.bronzeGold)
-                        Text("待开光：无名小铜人 ×\(jm.xtongrenCount) · 无名大铜人 ×\(jm.dtongrenCount)")
+                        Text(appraiseBannerText)
                             .font(WuxiaTheme.captionFont)
-                            .foregroundStyle(WuxiaTheme.primaryInk)
+                            .foregroundStyle(canAppraiseNow ? WuxiaTheme.primaryInk : WuxiaTheme.secondaryInk)
                             .lineLimit(1)
-                            .minimumScaleFactor(0.8)
+                            .minimumScaleFactor(0.75)
                         Spacer(minLength: 4)
-                        WuxiaActionChip("一键开光", style: .gold) {
-                            store.sendCommand("jingmai appraise")
+                        if canAppraiseNow {
+                            WuxiaActionChip(jm.xiaoDone ? "大周天开光" : "小周天开光", style: .gold) {
+                                store.sendCommand("jingmai appraise")
+                            }
                         }
                     }
                     .padding(.horizontal, 9)
