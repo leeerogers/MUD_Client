@@ -662,6 +662,8 @@ struct MainTabShellView: View {
             return store.hasUnreadEventBadge || store.tasks.contains(where: { $0.state == 2 })
         case .mail:
             return store.unreadMailCount > 0 || store.mailSummaries.contains(where: { $0.unclaimedCount > 0 })
+        case .automation:
+            return store.hasNewerOTAVersion
         default:
             return false
         }
@@ -699,7 +701,7 @@ struct MainTabShellView: View {
         case .rank:
             store.sendCommand("stats score", fromAutomation: true)
         case .automation:
-            break
+            store.sendCommand("ota", fromAutomation: true)
         case .cultivation:
             store.sendCommand("score", fromAutomation: true)
             switch store.activeCultivationSubTab {

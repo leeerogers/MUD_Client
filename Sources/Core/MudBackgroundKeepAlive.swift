@@ -15,16 +15,39 @@ public final class MudBackgroundKeepAlive {
     private var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
     private var isPersistentEnabled: Bool = false
     private var observersInstalled: Bool = false
+    private var otaSuspensionUntil: Date = .distantPast
     private let silentWavData: Data
+
+    public var isSuspendedForOTA: Bool {
+        Date() < otaSuspensionUntil
+    }
 
     private init() {
         self.silentWavData = Self.makeSilentWAVData(sampleRate: 8000, durationSeconds: 1)
         installAudioSessionObserversIfNeeded()
     }
 
+    /// 发起 Ad-Hoc OTA 覆盖安装前调用：立刻停掉静音流、注销 AVAudioSession 并释放 beginBackgroundTask，
+    /// 确保 iOS `appstored / installd` 在后台检测到 0 个进程保活断言从而无需手动划后台即可原地覆盖安装。
+    public func suspendForOTAUpdate(seconds: TimeInterval = 120) {
+        otaSuspensionUntil = Date().addingTimeInterval(seconds)
+        endTransientBackgroundGuard()
+        stopSilentAudio()
+    }
+
+    public func clearOTASuspension(shouldKeepAlive: Bool) {
+        otaSuspensionUntil = .distantPast
+        updatePersistentState(shouldKeepAlive: shouldKeepAlive)
+    }
+
     /// 同步常驻状态（仅当已进入游戏世界且开启「后台常驻不断线」时激活静音保活流）
     public func updatePersistentState(shouldKeepAlive: Bool) {
         isPersistentEnabled = shouldKeepAlive
+        if isSuspendedForOTA {
+            endTransientBackgroundGuard()
+            stopSilentAudio()
+            return
+        }
         if shouldKeepAlive {
             startSilentAudioIfNeeded()
         } else {
@@ -35,6 +58,11 @@ public final class MudBackgroundKeepAlive {
     /// App 退入后台时调用：确保静音流在播，同时申请系统瞬态后台执行配额兜底
     public func handleDidEnterBackground(shouldKeepAlive: Bool) {
         isPersistentEnabled = shouldKeepAlive
+        if isSuspendedForOTA {
+            endTransientBackgroundGuard()
+            stopSilentAudio()
+            return
+        }
         beginTransientBackgroundGuard()
         if shouldKeepAlive {
             startSilentAudioIfNeeded()
@@ -44,6 +72,11 @@ public final class MudBackgroundKeepAlive {
     /// App 即将失活（下拉通知中心/上滑切应用瞬间，仍在进入 `.background` 之前）预先唤醒音频会话，避免后台激活被系统拒绝
     public func handleWillResignActive(shouldKeepAlive: Bool) {
         isPersistentEnabled = shouldKeepAlive
+        if isSuspendedForOTA {
+            endTransientBackgroundGuard()
+            stopSilentAudio()
+            return
+        }
         if shouldKeepAlive {
             startSilentAudioIfNeeded()
         }
@@ -53,6 +86,10 @@ public final class MudBackgroundKeepAlive {
     public func handleDidBecomeActive(shouldKeepAlive: Bool) {
         isPersistentEnabled = shouldKeepAlive
         endTransientBackgroundGuard()
+        if isSuspendedForOTA {
+            stopSilentAudio()
+            return
+        }
         if shouldKeepAlive {
             startSilentAudioIfNeeded()
         } else {
@@ -63,6 +100,7 @@ public final class MudBackgroundKeepAlive {
     // MARK: - 静音音频循环
 
     private func startSilentAudioIfNeeded() {
+        guard !isSuspendedForOTA else { return }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
@@ -132,6 +170,7 @@ public final class MudBackgroundKeepAlive {
 
     private func beginTransientBackgroundGuard() {
         endTransientBackgroundGuard()
+        guard !isSuspendedForOTA else { return }
         backgroundTaskId = UIApplication.shared.beginBackgroundTask(withName: "WuShenMudSocketKeepAlive") { [weak self] in
             Task { @MainActor in
                 self?.endTransientBackgroundGuard()

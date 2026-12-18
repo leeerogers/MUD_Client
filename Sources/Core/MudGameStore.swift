@@ -275,6 +275,35 @@ public final class MudGameStore {
     public var meridianState = MudMeridianState()
     public var shibingState = MudShibingState()
     public var zichuangState = MudZichuangState()
+    public var otaUpdateInfo = MudOTAUpdateInfo()
+    public var isOTAPreparingInstall: Bool = false
+    private var pendingExternalOTATrigger: Bool = false
+
+    public var clientShortVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.0.0"
+    }
+
+    public var clientBuildVersion: String {
+        (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "1"
+    }
+
+    public var hasNewerOTAVersion: Bool {
+        guard otaUpdateInfo.available, !otaUpdateInfo.shortVersion.isEmpty else { return false }
+        let remParts = otaUpdateInfo.shortVersion.split(separator: ".").map { Int($0) ?? 0 }
+        let locParts = clientShortVersion.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(remParts.count, locParts.count)
+        for i in 0..<count {
+            let rv = i < remParts.count ? remParts[i] : 0
+            let lv = i < locParts.count ? locParts[i] : 0
+            if rv != lv {
+                return rv > lv
+            }
+        }
+        if let rb = Int(otaUpdateInfo.buildVersion), let lb = Int(clientBuildVersion) {
+            return rb > lb
+        }
+        return false
+    }
 
     public var masterOrFollowerTitle: String = ""
     public var activeMasterId: String?
@@ -587,12 +616,67 @@ public final class MudGameStore {
     public func handleSceneBecameActive() {
         isSceneInBackground = false
         UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
+        if isOTAPreparingInstall && !MudBackgroundKeepAlive.shared.isSuspendedForOTA {
+            isOTAPreparingInstall = false
+        }
         MudBackgroundKeepAlive.shared.handleDidBecomeActive(
-            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline && !isOTAPreparingInstall
         )
         pruneExpiredBuffs()
+        if sessionStage != .unauthenticated && !isOTAPreparingInstall {
+            wsClient.resumeIfNeeded()
+        }
+    }
+
+    /// 一键释放后台静音保活锁、即时存档断线，并直接唤起 iOS 系统 Ad-Hoc OTA 覆盖安装弹窗（无需手动划后台或切去 Safari）
+    public func triggerInAppOTAUpdate() {
+        guard otaUpdateInfo.available,
+              let itmsURL = URL(string: otaUpdateInfo.itmsUrl),
+              otaUpdateInfo.itmsUrl.hasPrefix("itms-services://") else {
+            sendCommand("ota", fromAutomation: true)
+            return
+        }
+        isOTAPreparingInstall = true
+        stopStateFlavorLoop()
+        MudBackgroundKeepAlive.shared.suspendForOTAUpdate(seconds: 120)
+        if sessionStage == .inWorld && connectionPhase == .connected {
+            sendCommand("save", fromAutomation: true)
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 120_000_000)
+            self?.wsClient.disconnect()
+            await UIApplication.shared.open(itmsURL)
+        }
+    }
+
+    public func cancelOTAPreparationAndReconnect() {
+        isOTAPreparingInstall = false
+        pendingExternalOTATrigger = false
+        MudBackgroundKeepAlive.shared.clearOTASuspension(
+            shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
+        )
         if sessionStage != .unauthenticated {
             wsClient.resumeIfNeeded()
+        }
+    }
+
+    public func handleIncomingExternalURL(_ url: URL) {
+        guard url.scheme?.lowercased() == "wushenmud" else { return }
+        let host = (url.host ?? "").lowercased()
+        if host == "ota" || url.path.lowercased().contains("ota") {
+            // 立即先卸除后台音频与后台任务断言，确保即使当前未登录也不会阻碍系统覆盖安装
+            isOTAPreparingInstall = true
+            stopStateFlavorLoop()
+            MudBackgroundKeepAlive.shared.suspendForOTAUpdate(seconds: 120)
+            if sessionStage == .inWorld {
+                selectedTab = .automation
+            }
+            if otaUpdateInfo.available && otaUpdateInfo.itmsUrl.hasPrefix("itms-services://") {
+                triggerInAppOTAUpdate()
+            } else if sessionStage == .inWorld && connectionPhase == .connected {
+                pendingExternalOTATrigger = true
+                sendCommand("ota", fromAutomation: true)
+            }
         }
     }
 
@@ -885,6 +969,7 @@ public final class MudGameStore {
             sendCommand("cha", fromAutomation: true)
             sendCommand("tasks", fromAutomation: true)
             sendCommand("message", fromAutomation: true)
+            sendCommand("ota", fromAutomation: true)
 
         case "loginerror":
             let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
@@ -1336,6 +1421,8 @@ public final class MudGameStore {
             handleShibingDialog(data)
         case "zichuang":
             handleZichuangDialog(data)
+        case "ota":
+            handleOTADialog(data)
         case "tasks":
             if let itemId = data["id"].string, !itemId.isEmpty {
                 let newState = data["state"].intValue
@@ -2413,6 +2500,25 @@ public final class MudGameStore {
         zichuangState = next
         if data["pot"].int != nil {
             myScore.pot = next.pot
+        }
+    }
+
+    private func handleOTADialog(_ data: MudJSONValue) {
+        var info = MudOTAUpdateInfo()
+        info.available = data["available"].boolValue
+        info.shortVersion = data["shortVersion"].stringValue
+        info.buildVersion = data["buildVersion"].stringValue
+        info.updatedAt = data["updatedAt"].stringValue
+        info.expires = data["expires"].stringValue
+        info.pageUrl = data["pageUrl"].stringValue
+        info.itmsUrl = data["itmsUrl"].stringValue
+        otaUpdateInfo = info
+
+        if pendingExternalOTATrigger {
+            pendingExternalOTATrigger = false
+            if info.available && info.itmsUrl.hasPrefix("itms-services://") {
+                triggerInAppOTAUpdate()
+            }
         }
     }
 

@@ -1026,6 +1026,7 @@ struct AutomationTabView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         switch subTab {
                         case 0:
+                            otaVersionAndUpdateCard
                             settingsAndAccountCard
                         case 1:
                             triggersAndMacroSection
@@ -1037,6 +1038,86 @@ struct AutomationTabView: View {
                 }
         }
         .background(WuxiaTheme.canvasBackground)
+    }
+
+    private var otaVersionAndUpdateCard: some View {
+        let ota = store.otaUpdateInfo
+        let hasUpdate = store.hasNewerOTAVersion
+        return WuxiaCard(padding: 12) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Image(systemName: hasUpdate ? "arrow.down.app.fill" : "checkmark.seal.fill")
+                        .foregroundStyle(hasUpdate ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                    Text("客户端版本与热更新")
+                        .font(WuxiaTheme.sectionSerifFont)
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                    Spacer()
+                    Text("当前 v\(store.clientShortVersion) (\(store.clientBuildVersion))")
+                        .font(WuxiaTheme.monoNumberFont)
+                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                }
+
+                if store.isOTAPreparingInstall {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("已自动卸除后台静音保活锁并唤起系统安装：")
+                            .font(WuxiaTheme.captionFont.weight(.bold))
+                            .foregroundStyle(WuxiaTheme.jadeGreen)
+                        Text("请在弹出的系统框点击「安装」，随后直接上滑回到手机桌面等待图标覆盖完成即可（无需手动划掉后台进程）。")
+                            .font(.caption2)
+                            .foregroundStyle(WuxiaTheme.primaryInk)
+                        HStack {
+                            WuxiaActionChip("取消更新并恢复连线", systemImage: "bolt.horizontal.circle", style: .secondary) {
+                                store.cancelOTAPreparationAndReconnect()
+                            }
+                            Spacer()
+                        }
+                    }
+                    .padding(9)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(WuxiaTheme.jadeGreen.opacity(0.10))
+                    )
+                } else if ota.available {
+                    HStack {
+                        Text(hasUpdate
+                             ? "发现新版本：v\(ota.shortVersion) (Build \(ota.buildVersion))"
+                             : "线上最新：v\(ota.shortVersion) (Build \(ota.buildVersion)) · 已是最新")
+                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                            .foregroundStyle(hasUpdate ? WuxiaTheme.cinnabarRed : WuxiaTheme.jadeGreen)
+                        Spacer()
+                        if !ota.expires.isEmpty {
+                            Text("签至 \(ota.expires)")
+                                .font(.caption2)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        WuxiaActionChip(
+                            hasUpdate ? "一键覆盖更新（自动释放后台锁）" : "重新覆盖安装",
+                            systemImage: "square.and.arrow.down.fill",
+                            style: hasUpdate ? .primary : .secondary
+                        ) {
+                            store.triggerInAppOTAUpdate()
+                        }
+                        WuxiaActionChip("检查更新", systemImage: "arrow.clockwise", style: .gold) {
+                            store.sendCommand("ota", fromAutomation: true)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                } else {
+                    HStack(spacing: 10) {
+                        Text("点击右侧检查服务端最新 Ad-Hoc 直装包")
+                            .font(.caption2)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                        Spacer()
+                        WuxiaActionChip("检查更新", systemImage: "arrow.clockwise", style: .gold) {
+                            store.sendCommand("ota", fromAutomation: true)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var settingsAndAccountCard: some View {

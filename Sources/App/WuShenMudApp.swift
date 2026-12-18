@@ -8,6 +8,9 @@ struct WuShenMudApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(store: store)
+                .onOpenURL { url in
+                    store.handleIncomingExternalURL(url)
+                }
                 .environment(\.openURL, OpenURLAction { url in
                     if let cmd = MudRichText.decodeCommandURL(url) {
                         WuxiaHaptics.lightTap()

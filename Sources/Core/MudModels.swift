@@ -957,3 +957,17 @@ public struct MudZichuangState: Equatable, Sendable {
 
     public init() {}
 }
+
+// MARK: - 客户端 OTA 热更新元数据 (`dialog: "ota"`)
+
+public struct MudOTAUpdateInfo: Equatable, Sendable {
+    public var available: Bool = false
+    public var shortVersion: String = ""
+    public var buildVersion: String = ""
+    public var updatedAt: String = ""
+    public var expires: String = ""
+    public var pageUrl: String = ""
+    public var itmsUrl: String = ""
+
+    public init() {}
+}
