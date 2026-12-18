@@ -783,6 +783,8 @@ public struct MudMeridianState: Equatable, Sendable {
     public var dtongrenCount: Int = 0
     public var useItem: Bool = true
     public var rushingId: String = ""
+    public var cdEndDate: Date? = nil
+    public var cdPoint: String = ""
     public var bonusSummary: String = ""
     public var meridians: [MudMeridianSummary] = []
     public var selected: MudMeridianDetail? = nil

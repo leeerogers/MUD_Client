@@ -2074,6 +2074,11 @@ public final class MudGameStore {
         next.dtongrenCount = data["dtongrenCount"].intValue
         next.useItem = data["useItem"].bool ?? true
         next.rushingId = data["rushingId"].stringValue
+        let cdSec = data["cdRemainSec"].intValue
+        if cdSec > 0 {
+            next.cdEndDate = Date().addingTimeInterval(TimeInterval(cdSec))
+            next.cdPoint = data["cdPoint"].stringValue
+        }
         next.bonusSummary = data["bonusSummary"].stringValue
 
         if let arr = data["meridians"].array {

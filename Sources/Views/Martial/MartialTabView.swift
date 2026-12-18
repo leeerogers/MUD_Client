@@ -790,34 +790,82 @@ struct MeridianCultivationView: View {
                             .buttonStyle(.plain)
                         }
 
-                        HStack(spacing: 10) {
-                            WuxiaActionChip(
-                                "单次冲穴",
-                                systemImage: "sparkles",
-                                style: .gold
-                            ) {
-                                store.sendCommand("jingmai once \(sel.id)")
-                            }
+                        TimelineView(.periodic(from: .now, by: 1.0)) { timeline in
+                            let remSec: Int = {
+                                guard let end = jm.cdEndDate else { return 0 }
+                                return max(0, Int(ceil(end.timeIntervalSince(timeline.date))))
+                            }()
+                            let isCoolingDown = remSec > 0
 
-                            if isRushingThis {
-                                WuxiaActionChip(
-                                    "停止行功（冲脉中…）",
-                                    systemImage: "stop.circle.fill",
-                                    style: .danger
-                                ) {
-                                    store.sendCommand("jingmai stop")
+                            VStack(alignment: .leading, spacing: 8) {
+                                if isCoolingDown {
+                                    let h = remSec / 3600
+                                    let m = (remSec % 3600) / 60
+                                    let s = remSec % 60
+                                    let timeStr = String(format: "%02d:%02d:%02d", h, m, s)
+                                    let ptLabel = jm.cdPoint.isEmpty ? "周天要穴" : jm.cdPoint
+
+                                    VStack(alignment: .leading, spacing: 5) {
+                                        HStack {
+                                            Image(systemName: "waveform.path.ecg")
+                                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                            Text("气脉余震未平 · 静养调息中")
+                                                .font(WuxiaTheme.captionFont.weight(.bold))
+                                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                            Spacer()
+                                            Text(timeStr)
+                                                .font(WuxiaTheme.monoNumberFont.weight(.bold))
+                                                .foregroundStyle(WuxiaTheme.cinnabarRed)
+                                        }
+                                        Text("先前未借铜人强冲「\(ptLabel)」致真气逆冲，奇经八脉暗伤未愈，贸然催动真元恐走火入魔。须静待气脉平复后方可再度冲穴。")
+                                            .font(.caption2)
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                    }
+                                    .padding(9)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(WuxiaTheme.cinnabarRed.opacity(0.10))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 0.9)
+                                    )
+                                } else if sel.effRate < 100 {
+                                    Text("谨慎行功：当前未借铜人导气（成功率 \(sel.effRate)%），一旦强冲受阻致真气逆反，经络震荡须静养调息 2 小时方可再冲。")
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.cinnabarRed.opacity(0.9))
                                 }
-                            } else {
-                                WuxiaActionChip(
-                                    "挂机连续冲脉",
-                                    systemImage: "figure.mind.and.body",
-                                    style: .primary
-                                ) {
-                                    store.sendCommand("jingmai auto \(sel.id)")
+
+                                HStack(spacing: 10) {
+                                    WuxiaActionChip(
+                                        "单次冲穴",
+                                        systemImage: "sparkles",
+                                        style: isCoolingDown ? .secondary : .gold
+                                    ) {
+                                        store.sendCommand("jingmai once \(sel.id)")
+                                    }
+
+                                    if isRushingThis {
+                                        WuxiaActionChip(
+                                            "停止行功（冲脉中…）",
+                                            systemImage: "stop.circle.fill",
+                                            style: .danger
+                                        ) {
+                                            store.sendCommand("jingmai stop")
+                                        }
+                                    } else {
+                                        WuxiaActionChip(
+                                            "挂机连续冲脉",
+                                            systemImage: "figure.mind.and.body",
+                                            style: isCoolingDown ? .secondary : .primary
+                                        ) {
+                                            store.sendCommand("jingmai auto \(sel.id)")
+                                        }
+                                    }
+
+                                    Spacer(minLength: 0)
                                 }
                             }
-
-                            Spacer(minLength: 0)
                         }
                     }
                 }
