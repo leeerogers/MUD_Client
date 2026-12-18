@@ -148,6 +148,7 @@ struct CustomForgeSheet: View {
                     ForEach(relevantCmds) { btn in
                         let isPrimary = btn.cmd == "xilian do" || btn.cmd.contains("forge_")
                         WuxiaActionChip(btn.name, style: isPrimary ? .primary : .gold) {
+                            store.forgeConsoleLines.removeAll()
                             store.sendCommand(btn.cmd)
                         }
                     }

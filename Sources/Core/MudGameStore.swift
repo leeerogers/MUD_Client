@@ -905,8 +905,11 @@ public final class MudGameStore {
             pausedUnreadLogCount += 1
         }
 
-        // 同步捕获洗练/熔炼控制台输出以便在锻造抽屉内实时展示
+        // 同步捕获洗练/熔炼控制台输出以便在锻造抽屉内实时展示（收到新面板表头时先清空旧快照，杜绝上下重复堆叠）
         if parsed.plainText.contains("洗练") || parsed.plainText.contains("熔炼") || parsed.plainText.contains("词条") || parsed.plainText.contains("元晶") || parsed.plainText.contains("═══") {
+            if parsed.plainText.contains("═══") {
+                forgeConsoleLines.removeAll()
+            }
             forgeConsoleLines.append(entry)
             if forgeConsoleLines.count > 24 {
                 forgeConsoleLines.removeFirst(forgeConsoleLines.count - 24)
