@@ -971,3 +971,84 @@ public struct MudOTAUpdateInfo: Equatable, Sendable {
 
     public init() {}
 }
+
+// MARK: - GM 玩家全生命周期流水审计模型 (`dialog: "gm_audit"`)
+
+public struct MudGMAuditRoleOption: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let level: Int
+    public let online: Bool
+
+    public init(id: String, name: String, level: Int, online: Bool) {
+        self.id = id
+        self.name = name
+        self.level = level
+        self.online = online
+    }
+}
+
+public struct MudGMAuditEntry: Identifiable, Equatable, Sendable {
+    public let id: Int
+    public let ts: Int
+    public let roleId: String
+    public let roleName: String
+    public let cat: Int
+    public let catLabel: String
+    public let act: Int
+    public let actLabel: String
+    public let grade: Int
+    public let target: String
+    public let delta: Int
+    public let balance: Int?
+    public let delta2: Int?
+    public let balance2: Int?
+    public let note: String
+
+    public init(
+        id: Int,
+        ts: Int,
+        roleId: String,
+        roleName: String,
+        cat: Int,
+        catLabel: String,
+        act: Int,
+        actLabel: String,
+        grade: Int,
+        target: String,
+        delta: Int,
+        balance: Int?,
+        delta2: Int?,
+        balance2: Int?,
+        note: String
+    ) {
+        self.id = id
+        self.ts = ts
+        self.roleId = roleId
+        self.roleName = roleName
+        self.cat = cat
+        self.catLabel = catLabel
+        self.act = act
+        self.actLabel = actLabel
+        self.grade = grade
+        self.target = target
+        self.delta = delta
+        self.balance = balance
+        self.delta2 = delta2
+        self.balance2 = balance2
+        self.note = note
+    }
+}
+
+public struct MudGMAuditState: Equatable, Sendable {
+    public var isLoading: Bool = false
+    public var hasLoaded: Bool = false
+    public var errorMessage: String? = nil
+    public var total: Int = 0
+    public var limit: Int = 25
+    public var offset: Int = 0
+    public var roles: [MudGMAuditRoleOption] = []
+    public var rows: [MudGMAuditEntry] = []
+
+    public init() {}
+}

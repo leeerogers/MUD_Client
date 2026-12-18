@@ -276,6 +276,7 @@ public final class MudGameStore {
     public var shibingState = MudShibingState()
     public var zichuangState = MudZichuangState()
     public var otaUpdateInfo = MudOTAUpdateInfo()
+    public var gmAuditState = MudGMAuditState()
     public var isOTAPreparingInstall: Bool = false
     private var pendingExternalOTATrigger: Bool = false
 
@@ -1423,6 +1424,8 @@ public final class MudGameStore {
             handleZichuangDialog(data)
         case "ota":
             handleOTADialog(data)
+        case "gm_audit":
+            handleGMAuditDialog(data)
         case "tasks":
             if let itemId = data["id"].string, !itemId.isEmpty {
                 let newState = data["state"].intValue
@@ -2522,6 +2525,95 @@ public final class MudGameStore {
         }
     }
 
+    public func requestGMAuditLogs(
+        roleId: String = "",
+        cat: Int? = nil,
+        act: Int? = nil,
+        minGrade: Int = 0,
+        keyword: String = "",
+        limit: Int = 25,
+        offset: Int = 0
+    ) {
+        gmAuditState.isLoading = true
+        gmAuditState.errorMessage = nil
+        var comps = URLComponents()
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "limit", value: String(max(1, min(50, limit)))),
+            URLQueryItem(name: "offset", value: String(max(0, offset)))
+        ]
+        let cleanRole = roleId.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanRole.isEmpty {
+            items.append(URLQueryItem(name: "role_id", value: cleanRole))
+        }
+        if let cat {
+            items.append(URLQueryItem(name: "cat", value: String(cat)))
+        }
+        if let act {
+            items.append(URLQueryItem(name: "act", value: String(act)))
+        }
+        if minGrade > 0 {
+            items.append(URLQueryItem(name: "min_grade", value: String(minGrade)))
+        }
+        let cleanKw = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanKw.isEmpty {
+            items.append(URLQueryItem(name: "q", value: cleanKw))
+        }
+        comps.queryItems = items
+        let qs = comps.percentEncodedQuery ?? "limit=25&offset=0"
+        sendCommand("gm audit_ui \(qs)", fromAutomation: true)
+    }
+
+    private func handleGMAuditDialog(_ data: MudJSONValue) {
+        var next = gmAuditState
+        next.isLoading = false
+        next.hasLoaded = true
+        if data["ok"].intValue == 0 {
+            next.errorMessage = data["error"].string ?? "审计流水查询失败"
+            gmAuditState = next
+            return
+        }
+        next.errorMessage = nil
+        next.total = data["total"].intValue
+        next.limit = max(1, data["limit"].int ?? 25)
+        next.offset = max(0, data["offset"].intValue)
+        if let roleArr = data["roles"].array {
+            next.roles = roleArr.compactMap { item in
+                let id = item["id"].stringValue
+                guard !id.isEmpty else { return nil }
+                return MudGMAuditRoleOption(
+                    id: id,
+                    name: item["name"].string ?? id,
+                    level: item["level"].intValue,
+                    online: item["online"].boolValue
+                )
+            }
+        }
+        if let rowArr = data["rows"].array {
+            next.rows = rowArr.map { r in
+                MudGMAuditEntry(
+                    id: r["id"].intValue,
+                    ts: r["ts"].intValue,
+                    roleId: r["role_id"].stringValue,
+                    roleName: r["role_name"].string ?? r["role_id"].stringValue,
+                    cat: r["cat"].intValue,
+                    catLabel: r["cat_label"].stringValue,
+                    act: r["act"].intValue,
+                    actLabel: r["act_label"].stringValue,
+                    grade: r["grade"].intValue,
+                    target: r["target"].string ?? "",
+                    delta: r["delta"].intValue,
+                    balance: r["balance"].int,
+                    delta2: r["delta2"].int,
+                    balance2: r["balance2"].int,
+                    note: r["note"].string ?? ""
+                )
+            }
+        } else {
+            next.rows = []
+        }
+        gmAuditState = next
+    }
+
     private static func formatMailTimestamp(_ val: MudJSONValue?) -> String {
         guard let val else { return "" }
         if let ms = val.int ?? Int(val.stringValue), ms > 1_000_000_000_000 {
@@ -3406,6 +3498,7 @@ public final class MudGameStore {
         meridianState = MudMeridianState()
         shibingState = MudShibingState()
         zichuangState = MudZichuangState()
+        gmAuditState = MudGMAuditState()
         activeCultivationSubTab = .meridian
     }
 
