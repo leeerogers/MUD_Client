@@ -42,6 +42,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     case rank = 8
     case automation = 9
     case cultivation = 10
+    case guide = 11
 
     public static let topRow: [MudMainTab] = [.characterPack, .martial, .market, .realms]
     public static let bottomRow: [MudMainTab] = [.tasks, .mail, .cultivation, .automation]
@@ -61,6 +62,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .rank: return "榜单"
         case .automation: return "设置"
         case .cultivation: return "养成"
+        case .guide: return "帮助"
         }
     }
 
@@ -77,6 +79,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .rank: return "trophy"
         case .automation: return "gearshape"
         case .cultivation: return "sparkles"
+        case .guide: return "text.book.closed.fill"
         }
     }
 }
@@ -1484,13 +1487,9 @@ public final class MudGameStore {
             }
             if data["add"].intValue != 0 || data["update"].intValue != 0 {
                 hasUnreadEventBadge = true
-                if selectedTab == .tasks {
-                    sendCommand("events", fromAutomation: true)
-                }
+                sendCommand("events", fromAutomation: true)
             } else if data["finish"].intValue != 0 || data["finish"].boolValue {
-                if selectedTab == .tasks {
-                    sendCommand("events", fromAutomation: true)
-                }
+                sendCommand("events", fromAutomation: true)
             }
             if let arr = data["items"].array {
                 hasUnreadEventBadge = false

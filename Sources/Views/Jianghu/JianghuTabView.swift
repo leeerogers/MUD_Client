@@ -1010,6 +1010,39 @@ struct JianghuTabView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("打开江湖风云榜单")
+
+                        Button {
+                            WuxiaHaptics.lightTap()
+                            if store.selectedTab == .guide {
+                                store.selectedTab = .jianghu
+                            } else {
+                                store.selectedTab = .guide
+                            }
+                        } label: {
+                            let isGuideActive = store.selectedTab == .guide
+                            let guideTint = WuxiaTheme.mudColor("HIZ")
+                            HStack(spacing: 3) {
+                                Image(systemName: "text.book.closed.fill")
+                                    .font(.system(size: 10.5, weight: .bold))
+                                Text("帮助")
+                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
+                            }
+                            .foregroundStyle(isGuideActive ? Color.white : guideTint)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                            .background(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .fill(isGuideActive ? guideTint : WuxiaTheme.cardBackground.opacity(0.94))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                    .strokeBorder(guideTint.opacity(0.75), lineWidth: 1)
+                            )
+                            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                            .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("打开江湖宝典玩法攻略")
                     }
                     .padding(.top, 10)
                     .padding(.trailing, 12)

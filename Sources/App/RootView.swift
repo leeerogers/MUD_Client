@@ -496,6 +496,8 @@ struct MainTabShellView: View {
             return "设置"
         case .cultivation:
             return "武道养成"
+        case .guide:
+            return "江湖宝典 · 玩法攻略"
         }
     }
 
@@ -520,7 +522,7 @@ struct MainTabShellView: View {
 
                 Spacer(minLength: 4)
 
-                if tab != .automation {
+                if tab != .automation && tab != .guide {
                     Button {
                         WuxiaHaptics.lightTap()
                         triggerTabRefresh(for: tab)
@@ -577,6 +579,8 @@ struct MainTabShellView: View {
                     AutomationTabView(store: store)
                 case .cultivation:
                     CultivationTabView(store: store)
+                case .guide:
+                    GuideTabView(store: store)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -714,6 +718,8 @@ struct MainTabShellView: View {
                 store.sendCommand(sel.isEmpty ? "shibing" : "shibing select \(sel)", fromAutomation: true)
                 store.sendCommand("pack", fromAutomation: true)
             }
+        case .guide:
+            break
         }
     }
 }
