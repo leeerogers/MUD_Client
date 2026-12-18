@@ -35,7 +35,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
     case martial = 2
     case market = 3
     case realms = 4
-    // 第二排（4 格：历练 · 信箱 · 养成 · 机关）
+    // 第二排（4 格：历练 · 信箱 · 养成 · 设置）
     case tasks = 5
     case mail = 6
     case social = 7
@@ -59,7 +59,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .mail: return "信箱"
         case .social: return "社交"
         case .rank: return "榜单"
-        case .automation: return "机关"
+        case .automation: return "设置"
         case .cultivation: return "养成"
         }
     }
@@ -75,7 +75,7 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .mail: return "envelope"
         case .social: return "person.2"
         case .rank: return "trophy"
-        case .automation: return "gearshape.2"
+        case .automation: return "gearshape"
         case .cultivation: return "sparkles"
         }
     }

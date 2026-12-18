@@ -997,7 +997,7 @@ struct LeaderboardTabView: View {
     }
 }
 
-// MARK: - 6. 「机关」独立一级分页（挂机护航与账号 | 触发器与宏 | JS 脚本工坊）
+// MARK: - 6. 「设置」独立一级分页（挂机护航与账号 | 触发器与宏 | JS 脚本工坊）
 
 struct AutomationTabView: View {
     @Bindable var store: MudGameStore
@@ -1010,7 +1010,7 @@ struct AutomationTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("机关分页", selection: $subTab) {
+            Picker("设置分页", selection: $subTab) {
                     Text("挂机与账号").tag(0)
                     Text("触发器与宏").tag(1)
                     Text("JS脚本").tag(2)

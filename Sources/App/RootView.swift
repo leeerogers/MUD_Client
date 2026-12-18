@@ -400,7 +400,7 @@ struct RootView: View {
 /// 底部双排八格紧凑导航壳层 + 居中圆角悬浮小窗：
 /// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击底部 8 个分页或右侧「社交 / 榜单」在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
 /// 第一排：人物 · 武学 · 坊市 · 副本
-/// 第二排：历练 · 信箱 · 养成 · 机关
+/// 第二排：历练 · 信箱 · 养成 · 设置
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
     var topSafeInset: CGFloat = 0
@@ -493,7 +493,7 @@ struct MainTabShellView: View {
         case .rank:
             return "江湖风云榜"
         case .automation:
-            return "机关挂机"
+            return "设置"
         case .cultivation:
             return "武道养成"
         }
