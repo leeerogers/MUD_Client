@@ -367,3 +367,66 @@ public enum MudCurrencyFormatter {
         return (negative ? "-" : "") + parts.joined(separator: " ")
     }
 }
+
+/// 自适应多行流式排布容器（防止横向多胶囊按钮挤压截断为 `...`）
+public struct WuxiaFlowLayout: Layout {
+    public var spacing: CGFloat
+    public var lineSpacing: CGFloat
+
+    public init(spacing: CGFloat = 8, lineSpacing: CGFloat = 8) {
+        self.spacing = spacing
+        self.lineSpacing = lineSpacing
+    }
+
+    public func sizeThatFits(
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var curX: CGFloat = 0
+        var curY: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var usedWidth: CGFloat = 0
+
+        for sub in subviews {
+            let sz = sub.sizeThatFits(.unspecified)
+            if curX > 0 && curX + sz.width > maxWidth {
+                curY += rowHeight + lineSpacing
+                curX = 0
+                rowHeight = 0
+            }
+            usedWidth = max(usedWidth, curX + sz.width)
+            rowHeight = max(rowHeight, sz.height)
+            curX += sz.width + spacing
+        }
+        return CGSize(width: usedWidth, height: curY + rowHeight)
+    }
+
+    public func placeSubviews(
+        in bounds: CGRect,
+        proposal: ProposedViewSize,
+        subviews: Subviews,
+        cache: inout ()
+    ) {
+        var curX: CGFloat = bounds.minX
+        var curY: CGFloat = bounds.minY
+        var rowHeight: CGFloat = 0
+
+        for sub in subviews {
+            let sz = sub.sizeThatFits(.unspecified)
+            if curX > bounds.minX && curX + sz.width > bounds.maxX {
+                curY += rowHeight + lineSpacing
+                curX = bounds.minX
+                rowHeight = 0
+            }
+            sub.place(
+                at: CGPoint(x: curX, y: curY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(sz)
+            )
+            rowHeight = max(rowHeight, sz.height)
+            curX += sz.width + spacing
+        }
+    }
+}

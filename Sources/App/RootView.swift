@@ -247,30 +247,100 @@ struct RootView: View {
                         .frame(maxHeight: .infinity, alignment: .center)
                         .shadow(color: .black.opacity(0.38), radius: 18, y: 6)
                     } else {
-                        VStack(alignment: .leading, spacing: 10) {
-                            HStack(alignment: .top) {
-                                Image(systemName: "bell.badge.fill")
-                                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+                        let isCancelCmd: (String) -> Bool = { cmd in
+                            cmd == "quxiao" || cmd == "cancel" || cmd.hasSuffix(" cancel")
+                        }
+                        let actionCmds = warn.commands.filter { !isCancelCmd($0.cmd) }
+                        let cancelBtn = warn.commands.first(where: { isCancelCmd($0.cmd) })
+                        let useChoiceGrid = actionCmds.count >= 4
+
+                        if useChoiceGrid && store.sessionStage == .inWorld {
+                            Color.black.opacity(0.32)
+                                .ignoresSafeArea()
+                                .onTapGesture {
+                                    if let cancelBtn {
+                                        store.sendCommand(cancelBtn.cmd, fromAutomation: true)
+                                    }
+                                    store.activeWarnToast = nil
+                                }
+                        }
+
+                        VStack(alignment: .leading, spacing: 11) {
+                            HStack(alignment: .center, spacing: 8) {
+                                Image(systemName: useChoiceGrid ? "hammer.fill" : "bell.badge.fill")
+                                    .foregroundStyle(useChoiceGrid ? WuxiaTheme.bronzeGold : WuxiaTheme.cinnabarRed)
                                 Text(MudRichText.parse(warn.rawContent).attributed)
-                                    .font(WuxiaTheme.subheadlineFont)
+                                    .font(WuxiaTheme.subheadlineFont.weight(useChoiceGrid ? .semibold : .regular))
+                                    .fixedSize(horizontal: false, vertical: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Button {
-                                    if warn.commands.contains(where: { $0.cmd == "quxiao" }) {
-                                        store.sendCommand("quxiao", fromAutomation: true)
+                                    if let cancelBtn {
+                                        store.sendCommand(cancelBtn.cmd, fromAutomation: true)
                                     }
                                     store.activeWarnToast = nil
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
                                         .font(.title3)
                                         .foregroundStyle(WuxiaTheme.secondaryInk)
-                                        .frame(width: 44, height: 44)
+                                        .frame(width: 38, height: 38)
                                 }
                                 .buttonStyle(.plain)
                             }
-                            if !warn.commands.isEmpty {
-                                HStack(spacing: 10) {
+
+                            if useChoiceGrid {
+                                let cols = Array(repeating: GridItem(.flexible(), spacing: 8), count: 3)
+                                LazyVGrid(columns: cols, spacing: 8) {
+                                    ForEach(actionCmds) { btn in
+                                        Button {
+                                            WuxiaHaptics.lightTap()
+                                            store.sendCommand(btn.cmd)
+                                            store.activeWarnToast = nil
+                                        } label: {
+                                            Text(btn.name)
+                                                .font(WuxiaTheme.subheadlineFont.weight(.semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.85)
+                                                .foregroundStyle(.white)
+                                                .frame(maxWidth: .infinity, minHeight: 38)
+                                                .background(
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .fill(WuxiaTheme.cinnabarRed)
+                                                )
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.9)
+                                                )
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                if let cancelBtn {
+                                    Button {
+                                        WuxiaHaptics.lightTap()
+                                        store.sendCommand(cancelBtn.cmd, fromAutomation: true)
+                                        store.activeWarnToast = nil
+                                    } label: {
+                                        Text(cancelBtn.name)
+                                            .font(WuxiaTheme.captionFont.weight(.semibold))
+                                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            .frame(maxWidth: .infinity, minHeight: 32)
+                                            .background(
+                                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                    .fill(WuxiaTheme.elevatedSlotBackground)
+                                            )
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                                    .strokeBorder(WuxiaTheme.hairlineBorder, lineWidth: 0.8)
+                                            )
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            } else if !warn.commands.isEmpty {
+                                WuxiaFlowLayout(spacing: 10, lineSpacing: 8) {
                                     ForEach(warn.commands) { btn in
-                                        WuxiaActionChip(btn.name, style: .primary) {
+                                        let isCancel = isCancelCmd(btn.cmd)
+                                        WuxiaActionChip(btn.name, style: isCancel ? .secondary : .primary) {
                                             store.sendCommand(btn.cmd)
                                             store.activeWarnToast = nil
                                         }
@@ -279,14 +349,20 @@ struct RootView: View {
                             }
                         }
                         .padding(14)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .background(
+                            useChoiceGrid ? AnyShapeStyle(WuxiaTheme.cardBackground) : AnyShapeStyle(.regularMaterial),
+                            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        )
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                .strokeBorder(WuxiaTheme.cinnabarRed.opacity(0.45), lineWidth: 1)
+                                .strokeBorder(
+                                    useChoiceGrid ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.cinnabarRed.opacity(0.45),
+                                    lineWidth: useChoiceGrid ? 1.15 : 1
+                                )
                         )
                         .padding(.horizontal, 16)
                         .padding(.top, topOverlayPad)
-                        .shadow(color: .black.opacity(0.16), radius: 12, y: 4)
+                        .shadow(color: .black.opacity(useChoiceGrid ? 0.32 : 0.16), radius: 14, y: 5)
                     }
                 }
 
