@@ -1017,6 +1017,8 @@ struct JianghuTabView: View {
                                 store.selectedTab = .jianghu
                             } else {
                                 store.selectedTab = .guide
+                                let ver = store.serverGuideBook?.version ?? ""
+                                store.sendCommand(ver.isEmpty ? "help sync" : "help sync \(ver)", fromAutomation: true)
                             }
                         } label: {
                             let isGuideActive = store.selectedTab == .guide
@@ -1043,6 +1045,50 @@ struct JianghuTabView: View {
                         }
                         .buttonStyle(.plain)
                         .accessibilityLabel("打开江湖宝典玩法攻略")
+
+                        // 服务端 `ui_hud` 动态下发的扩展悬浮按钮（无额外下发时零占位，保持原有按钮坐标与尺寸100%不变）
+                        ForEach(store.hudExtraRailButtons) { hudBtn in
+                            let btnTint = WuxiaTheme.mudColor(hudBtn.colorTag)
+                            let isModalActive = store.activeSduiModal?.id == hudBtn.id
+                            Button {
+                                WuxiaHaptics.lightTap()
+                                if isModalActive {
+                                    store.dismissActiveSduiModal()
+                                } else {
+                                    store.sendCommand(hudBtn.cmd)
+                                }
+                            } label: {
+                                ZStack(alignment: .topTrailing) {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: hudBtn.icon)
+                                            .font(.system(size: 10.5, weight: .bold))
+                                        Text(hudBtn.label)
+                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                    }
+                                    .foregroundStyle(isModalActive ? Color.white : btnTint)
+                                    .padding(.horizontal, 10)
+                                    .frame(height: 28)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .fill(isModalActive ? btnTint : WuxiaTheme.cardBackground.opacity(0.94))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            .strokeBorder(btnTint.opacity(0.75), lineWidth: 1)
+                                    )
+                                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                                    .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+
+                                    if hudBtn.badge > 0 {
+                                        Circle()
+                                            .fill(WuxiaTheme.cinnabarRed)
+                                            .frame(width: 7, height: 7)
+                                            .offset(x: 2, y: -2)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                     .padding(.top, 10)
                     .padding(.trailing, 12)

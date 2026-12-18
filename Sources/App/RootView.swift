@@ -397,6 +397,22 @@ struct RootView: View {
                 .frame(maxHeight: .infinity, alignment: .center)
             }
 
+            // 服务端驱动协议化弹窗：紧凑居中模式 (`center`) 与顶部横幅模式 (`banner`)
+            if let sdui = store.activeSduiModal, store.sessionStage == .inWorld {
+                if sdui.mode == .center {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            store.dismissActiveSduiModal()
+                        }
+                    SduiCenterDialogView(store: store, modal: sdui)
+                        .transition(.scale(scale: 0.96).combined(with: .opacity))
+                } else if sdui.mode == .banner {
+                    SduiBannerOverlayView(store: store, modal: sdui, topOverlayPad: topOverlayPad)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+
             // 服务端 `wait_input` 原生输入遮罩（洗髓丹 / 先天属性分配 / 改名符 / 追杀令 / 铁匠锻造 / 神兵题名）
             if let prompt = store.pendingInputPrompt, store.sessionStage == .inWorld {
                 Color.black.opacity(0.45)
@@ -510,9 +526,32 @@ struct MainTabShellView: View {
                         .padding(.top, topSafeInset * 0.5)
                         .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
+
+                    // 3. 服务端驱动协议化大卡片面板 (`mode == .card`，与内置悬浮小窗保持完全一致的坐标与尺寸)
+                    if let sdui = store.activeSduiModal, sdui.mode == .card {
+                        Color.black.opacity(0.36)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                store.dismissActiveSduiModal()
+                            }
+                            .transition(.opacity)
+
+                        SduiFloatingCardView(
+                            store: store,
+                            modal: sdui,
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
+                            )
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(.easeOut(duration: 0.18), value: store.selectedTab)
+                .animation(.easeOut(duration: 0.18), value: store.activeSduiModal?.id)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -540,6 +579,22 @@ struct MainTabShellView: View {
             FollowerPackSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(
+            isPresented: Binding(
+                get: { store.activeSduiModal?.mode == .sheet },
+                set: { isShown in
+                    if !isShown, store.activeSduiModal?.mode == .sheet {
+                        store.dismissActiveSduiModal()
+                    }
+                }
+            )
+        ) {
+            if let sdui = store.activeSduiModal, sdui.mode == .sheet {
+                SduiSheetContainerView(store: store, modal: sdui)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 

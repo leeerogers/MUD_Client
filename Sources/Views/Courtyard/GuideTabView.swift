@@ -47,6 +47,7 @@ private enum GuideCategory: String, CaseIterable, Identifiable {
 private enum GuideQuickJump: Equatable {
     case tab(MudMainTab)
     case cultivation(MudCultivationSubTab)
+    case command(label: String, cmd: String)
 
     var label: String {
         switch self {
@@ -60,6 +61,7 @@ private enum GuideQuickJump: Equatable {
         case .cultivation(.meridian): return "打开奇经八脉"
         case .cultivation(.zichuang): return "打开自创武功"
         case .cultivation(.shibing): return "打开本命十兵"
+        case let .command(lbl, _): return lbl
         }
     }
 
@@ -69,8 +71,43 @@ private enum GuideQuickJump: Equatable {
         case .cultivation(.meridian): return "circle.hexagongrid.fill"
         case .cultivation(.zichuang): return "scroll.fill"
         case .cultivation(.shibing): return "bolt.horizontal.fill"
+        case .command: return "sparkles"
         }
     }
+
+    static func fromServerCode(_ code: String) -> GuideQuickJump? {
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        switch trimmed {
+        case "tab:characterPack": return .tab(.characterPack)
+        case "tab:martial": return .tab(.martial)
+        case "tab:market": return .tab(.market)
+        case "tab:realms": return .tab(.realms)
+        case "tab:tasks": return .tab(.tasks)
+        case "tab:rank": return .tab(.rank)
+        case "cultivation:meridian": return .cultivation(.meridian)
+        case "cultivation:zichuang": return .cultivation(.zichuang)
+        case "cultivation:shibing": return .cultivation(.shibing)
+        default:
+            if trimmed.hasPrefix("cmd:") {
+                let rest = String(trimmed.dropFirst(4))
+                let parts = rest.split(separator: "|", maxSplits: 1).map(String.init)
+                if parts.count == 2 {
+                    return .command(label: parts[0], cmd: parts[1])
+                } else if !rest.isEmpty {
+                    return .command(label: "立即前往", cmd: rest)
+                }
+            }
+            return nil
+        }
+    }
+}
+
+private struct DisplayGuideCategory: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let sfSymbol: String
+    let accentColor: Color
 }
 
 private struct GuideHighlightRow: Identifiable {
@@ -82,6 +119,10 @@ private struct GuideHighlightRow: Identifiable {
 private struct GuideArticle: Identifiable {
     let id: String
     let category: GuideCategory
+    var categoryId: String = ""
+    var categoryName: String = ""
+    var categoryIcon: String = ""
+    var customAccent: Color?
     let title: String
     let subtitle: String
     let bullets: [String]
@@ -89,11 +130,38 @@ private struct GuideArticle: Identifiable {
     let tip: String?
     let quickJump: GuideQuickJump?
 
+    var effectiveCategoryId: String {
+        if !categoryId.isEmpty { return categoryId }
+        switch category {
+        case .all: return "all"
+        case .beginner: return "beginner"
+        case .realm: return "realm"
+        case .sect: return "sect"
+        case .daily: return "daily"
+        case .meridian: return "meridian"
+        case .equip: return "equip"
+        case .shibing: return "shibing"
+        case .world: return "world"
+        }
+    }
+
+    var effectiveCategoryName: String {
+        categoryName.isEmpty ? category.rawValue : categoryName
+    }
+
+    var effectiveCategoryIcon: String {
+        categoryIcon.isEmpty ? category.sfSymbol : categoryIcon
+    }
+
+    var effectiveAccent: Color {
+        customAccent ?? category.accentColor
+    }
+
     func matches(_ keyword: String) -> Bool {
         let kw = keyword.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard !kw.isEmpty else { return true }
         if title.lowercased().contains(kw) || subtitle.lowercased().contains(kw) { return true }
-        if category.rawValue.lowercased().contains(kw) { return true }
+        if effectiveCategoryName.lowercased().contains(kw) { return true }
         if bullets.contains(where: { $0.lowercased().contains(kw) }) { return true }
         if tableRows.contains(where: { $0.badge.lowercased().contains(kw) || $0.detail.lowercased().contains(kw) }) { return true }
         if let tip, tip.lowercased().contains(kw) { return true }
@@ -103,13 +171,66 @@ private struct GuideArticle: Identifiable {
 
 struct GuideTabView: View {
     @Bindable var store: MudGameStore
-    @State private var selectedCategory: GuideCategory = .all
+    @State private var selectedCategoryId: String = "all"
     @State private var searchText: String = ""
     @State private var expandedIds: Set<String> = ["beginner_stats", "realm_ladder"]
 
+    private var activeCategories: [DisplayGuideCategory] {
+        if let book = store.serverGuideBook, !book.categories.isEmpty {
+            return book.categories.map { c in
+                DisplayGuideCategory(
+                    id: c.id,
+                    name: c.name,
+                    sfSymbol: c.icon,
+                    accentColor: WuxiaTheme.mudColor(c.color)
+                )
+            }
+        }
+        return GuideCategory.allCases.map { c in
+            let cid: String = {
+                switch c {
+                case .all: return "all"
+                case .beginner: return "beginner"
+                case .realm: return "realm"
+                case .sect: return "sect"
+                case .daily: return "daily"
+                case .meridian: return "meridian"
+                case .equip: return "equip"
+                case .shibing: return "shibing"
+                case .world: return "world"
+                }
+            }()
+            return DisplayGuideCategory(id: cid, name: c.rawValue, sfSymbol: c.sfSymbol, accentColor: c.accentColor)
+        }
+    }
+
+    private var activeArticles: [GuideArticle] {
+        if let book = store.serverGuideBook, !book.articles.isEmpty {
+            let catMap = Dictionary(uniqueKeysWithValues: activeCategories.map { ($0.id, $0) })
+            return book.articles.map { a in
+                let cInfo = catMap[a.category]
+                return GuideArticle(
+                    id: a.id,
+                    category: .beginner,
+                    categoryId: a.category,
+                    categoryName: cInfo?.name ?? a.category,
+                    categoryIcon: cInfo?.sfSymbol ?? "book.fill",
+                    customAccent: cInfo?.accentColor ?? WuxiaTheme.bronzeGold,
+                    title: a.title,
+                    subtitle: a.subtitle,
+                    bullets: a.bullets,
+                    tableRows: a.tableRows.map { GuideHighlightRow(badge: $0.badge, detail: $0.detail) },
+                    tip: a.tip.isEmpty ? nil : a.tip,
+                    quickJump: GuideQuickJump.fromServerCode(a.quickJump)
+                )
+            }
+        }
+        return Self.articles
+    }
+
     private var filteredArticles: [GuideArticle] {
-        Self.articles.filter { item in
-            let catOK = (selectedCategory == .all || item.category == selectedCategory)
+        activeArticles.filter { item in
+            let catOK = (selectedCategoryId == "all" || item.effectiveCategoryId == selectedCategoryId)
             return catOK && item.matches(searchText)
         }
     }
@@ -137,7 +258,7 @@ struct GuideTabView: View {
                             Button {
                                 WuxiaHaptics.lightTap()
                                 searchText = ""
-                                selectedCategory = .all
+                                selectedCategoryId = "all"
                             } label: {
                                 Text("重置筛选条件")
                                     .font(WuxiaTheme.captionFont.weight(.semibold))
@@ -160,6 +281,10 @@ struct GuideTabView: View {
             }
         }
         .background(WuxiaTheme.canvasBackground)
+        .onAppear {
+            let ver = store.serverGuideBook?.version ?? ""
+            store.sendCommand(ver.isEmpty ? "help sync" : "help sync \(ver)", fromAutomation: true)
+        }
     }
 
     // MARK: - 顶部搜索与全部展开/折叠栏
@@ -233,13 +358,13 @@ struct GuideTabView: View {
     private var categoryChipsBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
-                ForEach(GuideCategory.allCases) { cat in
-                    let isSelected = selectedCategory == cat
+                ForEach(activeCategories) { cat in
+                    let isSelected = selectedCategoryId == cat.id
                     Button {
                         WuxiaHaptics.lightTap()
                         withAnimation(.easeInOut(duration: 0.15)) {
-                            selectedCategory = cat
-                            if cat != .all, let first = Self.articles.first(where: { $0.category == cat }) {
+                            selectedCategoryId = cat.id
+                            if cat.id != "all", let first = activeArticles.first(where: { $0.effectiveCategoryId == cat.id }) {
                                 expandedIds.insert(first.id)
                             }
                         }
@@ -247,7 +372,7 @@ struct GuideTabView: View {
                         HStack(spacing: 4) {
                             Image(systemName: cat.sfSymbol)
                                 .font(.system(size: 10.5, weight: .bold))
-                            Text(cat.rawValue)
+                            Text(cat.name)
                                 .font(.system(size: 12, weight: isSelected ? .bold : .medium))
                         }
                         .foregroundStyle(isSelected ? Color.white : cat.accentColor)
@@ -275,7 +400,7 @@ struct GuideTabView: View {
 
     private func articleCard(_ article: GuideArticle) -> some View {
         let isOpen = isSearching || expandedIds.contains(article.id)
-        let accent = article.category.accentColor
+        let accent = article.effectiveAccent
 
         return WuxiaCard(padding: 12) {
             VStack(alignment: .leading, spacing: 10) {
@@ -294,14 +419,14 @@ struct GuideTabView: View {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(accent.opacity(0.15))
                                 .frame(width: 30, height: 30)
-                            Image(systemName: article.category.sfSymbol)
+                            Image(systemName: article.effectiveCategoryIcon)
                                 .font(.system(size: 13, weight: .bold))
                                 .foregroundStyle(accent)
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(article.category.rawValue)
+                                Text(article.effectiveCategoryName)
                                     .font(.system(size: 10, weight: .bold))
                                     .foregroundStyle(accent)
                                     .padding(.horizontal, 5)
@@ -473,6 +598,9 @@ struct GuideTabView: View {
                 store.sendCommand("shibing", fromAutomation: true)
                 store.sendCommand("pack", fromAutomation: true)
             }
+        case let .command(_, cmd):
+            store.selectedTab = .jianghu
+            store.sendCommand(cmd)
         }
     }
 

@@ -213,6 +213,11 @@ public final class MudGameStore {
     public var chatMessages: [MudChatMessage] = []
     public var unreadChatCount: Int = 0
     public var activeWarnToast: MudWarnToast?
+    public var activeSduiModal: MudSduiModal?
+    public var hudExtraRailButtons: [MudSduiHudButton] = []
+    public var hudRailBadges: [String: Int] = [:]
+    public var serverGuideBook: MudServerGuideBook?
+    private let guideBookCacheKey = "wushen_server_guide_book_v1"
     public var pendingInputPrompt: MudPendingInputPrompt?
     public var lastSubmittedInputPrompt: MudPendingInputPrompt?
     private var pendingConfirmBannerText: String?
@@ -371,6 +376,7 @@ public final class MudGameStore {
     public init() {
         loadServerProfiles()
         loadRecentChatCache()
+        loadCachedGuideBook()
         savedAccounts = KeychainVault.loadAccounts()
         if UserDefaults.standard.object(forKey: keepAwakeKey) != nil {
             keepScreenAwake = UserDefaults.standard.bool(forKey: keepAwakeKey)
@@ -810,6 +816,25 @@ public final class MudGameStore {
         sendCommand("rename \(itemId) \(trimmed)", fromAutomation: true)
     }
 
+    public func dismissActiveSduiModal(skipCloseCmd: Bool = false) {
+        guard let modal = activeSduiModal else { return }
+        activeSduiModal = nil
+        if !skipCloseCmd && !modal.closeCmd.isEmpty {
+            sendCommand(modal.closeCmd, fromAutomation: true)
+        }
+        if modal.notifyClose {
+            sendCommand("uiclose \(modal.id)", fromAutomation: true)
+        }
+    }
+
+    private func loadCachedGuideBook() {
+        guard let raw = UserDefaults.standard.data(forKey: guideBookCacheKey),
+              let decoded = try? JSONDecoder().decode(MudServerGuideBook.self, from: raw) else {
+            return
+        }
+        serverGuideBook = decoded
+    }
+
     // MARK: - 入站数据帧路由（JSON5 结构包 vs 富文本日志流）
 
     public func handleInboundFrame(_ rawFrame: String) {
@@ -978,6 +1003,8 @@ public final class MudGameStore {
             sendCommand("tasks", fromAutomation: true)
             sendCommand("message", fromAutomation: true)
             sendCommand("ota", fromAutomation: true)
+            let cachedGuideVer = serverGuideBook?.version ?? ""
+            sendCommand(cachedGuideVer.isEmpty ? "uiver 1" : "uiver 1 \(cachedGuideVer)", fromAutomation: true)
 
         case "loginerror":
             let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
@@ -1314,6 +1341,57 @@ public final class MudGameStore {
                     if self?.activeWarnToast?.id == toastId {
                         self?.activeWarnToast = nil
                     }
+                }
+            }
+
+        case "ui_modal":
+            let incoming = MudSduiModal.parse(from: data)
+            let isSameModal = (activeSduiModal?.id == incoming.id)
+            activeSduiModal = incoming
+            if !isSameModal {
+                WuxiaHaptics.lightTap()
+            }
+            if incoming.autoDismissMs > 0 {
+                let targetId = incoming.id
+                let delayNs = UInt64(max(1000, min(incoming.autoDismissMs, 30000))) * 1_000_000
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: delayNs)
+                    if self?.activeSduiModal?.id == targetId {
+                        self?.dismissActiveSduiModal()
+                    }
+                }
+            }
+
+        case "ui_patch":
+            let targetId = data["id"].stringValue
+            if data["close"].boolValue {
+                if activeSduiModal != nil && (targetId.isEmpty || activeSduiModal?.id == targetId) {
+                    activeSduiModal = nil
+                }
+            } else if var current = activeSduiModal, (targetId.isEmpty || current.id == targetId) {
+                current.applyPatch(data)
+                activeSduiModal = current
+            }
+
+        case "ui_hud":
+            if let railArr = data["rail_buttons"].array {
+                hudExtraRailButtons = railArr.enumerated().compactMap { idx, item in
+                    MudSduiHudButton.parse(from: item, fallbackIndex: idx)
+                }
+            }
+            if let badgeObj = data["rail_badges"].object {
+                var nextBadges: [String: Int] = [:]
+                for (k, v) in badgeObj {
+                    nextBadges[k] = v.intValue
+                }
+                hudRailBadges = nextBadges
+            }
+
+        case "guide_data":
+            if let book = MudServerGuideBook.parse(from: data) {
+                serverGuideBook = book
+                if let encoded = try? JSONEncoder().encode(book) {
+                    UserDefaults.standard.set(encoded, forKey: guideBookCacheKey)
                 }
             }
 
