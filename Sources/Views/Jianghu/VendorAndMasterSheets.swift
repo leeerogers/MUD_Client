@@ -227,11 +227,15 @@ struct MasterTeachingSheet: View {
     ]
 
     private var skillOwnerId: String? {
-        store.activeMasterId ?? store.activeFollowerSkillOwnerId
+        store.activeMasterId ?? store.activeFollowerSkillOwnerId ?? store.activeInspectNpcId
     }
 
     private var isFollowerMode: Bool {
         store.activeMasterId == nil && store.activeFollowerSkillOwnerId != nil
+    }
+
+    private var isInspectMode: Bool {
+        store.activeInspectNpcId != nil && store.activeMasterId == nil && store.activeFollowerSkillOwnerId == nil
     }
 
     var body: some View {
@@ -266,13 +270,23 @@ struct MasterTeachingSheet: View {
             .navigationTitle(store.masterOrFollowerTitle.isEmpty ? "师承授业" : store.masterOrFollowerTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if isInspectMode, let nid = store.activeInspectNpcId, !nid.isEmpty {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("返回人物") {
+                            dismiss()
+                            store.sendCommand("select \(nid)")
+                        }
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("关闭") { dismiss() }
                 }
             }
             .onAppear {
                 store.inspectedSkillDesc = nil
-                store.sendCommand("score", fromAutomation: true)
+                if !isInspectMode {
+                    store.sendCommand("score", fromAutomation: true)
+                }
                 if isFollowerMode {
                     store.sendCommand("sbook", fromAutomation: true)
                 }
@@ -313,20 +327,96 @@ struct MasterTeachingSheet: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        let shownPot = isFollowerMode ? store.masterSheetPot : store.myScore.pot
-                        let shownLimit = (isFollowerMode && store.masterSheetSkillLimit > 0) ? store.masterSheetSkillLimit : store.skillLimit
-                        Text("\(isFollowerMode ? "随从潜能" : "可用潜能")：\(shownPot)")
-                            .font(WuxiaTheme.captionFont.weight(.semibold))
-                            .foregroundStyle(WuxiaTheme.bronzeGold)
-                        Spacer()
-                        if shownLimit > 0 {
-                            Text("当前等级上限：\(shownLimit)")
-                                .font(WuxiaTheme.captionFont)
-                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                    if !isInspectMode {
+                        HStack {
+                            let shownPot = isFollowerMode ? store.masterSheetPot : store.myScore.pot
+                            let shownLimit = (isFollowerMode && store.masterSheetSkillLimit > 0) ? store.masterSheetSkillLimit : store.skillLimit
+                            Text("\(isFollowerMode ? "随从潜能" : "可用潜能")：\(shownPot)")
+                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                            Spacer()
+                            if shownLimit > 0 {
+                                Text("当前等级上限：\(shownLimit)")
+                                    .font(WuxiaTheme.captionFont)
+                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                            }
+                        }
+                        .padding(.horizontal, 4)
+                    } else if store.masterSkills.isEmpty {
+                        WuxiaCard(padding: 20) {
+                            VStack(spacing: 8) {
+                                Image(systemName: "person.crop.circle.badge.questionmark")
+                                    .font(.title2)
+                                    .foregroundStyle(WuxiaTheme.mutedInk)
+                                Text("此人不通武艺，并未修习任何武功。")
+                                    .font(WuxiaTheme.subheadlineFont)
+                                    .foregroundStyle(WuxiaTheme.secondaryInk)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    } else {
+                        WuxiaCard(padding: 12) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "sparkles")
+                                        .font(.caption.weight(.bold))
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    Text("当前激发配置")
+                                        .font(WuxiaTheme.captionFont.weight(.bold))
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    Spacer()
+                                    Text("共修习 \(store.masterSkills.count) 门")
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.mutedInk)
+                                }
+
+                                if store.masterInspectEnables.isEmpty {
+                                    Text("暂未激发特殊武学")
+                                        .font(WuxiaTheme.captionFont)
+                                        .foregroundStyle(WuxiaTheme.secondaryInk)
+                                } else {
+                                    ForEach(store.masterInspectEnables) { en in
+                                        Button {
+                                            WuxiaHaptics.lightTap()
+                                            if let oid = skillOwnerId, !oid.isEmpty {
+                                                store.sendCommand("checkskill \(en.id) \(oid)", fromAutomation: true)
+                                            }
+                                        } label: {
+                                            HStack(spacing: 6) {
+                                                Text(en.slots)
+                                                    .font(.system(size: 10.5, weight: .bold))
+                                                    .foregroundStyle(en.isPrimary ? .white : WuxiaTheme.bronzeGold)
+                                                    .padding(.horizontal, 6)
+                                                    .padding(.vertical, 2)
+                                                    .background(
+                                                        (en.isPrimary ? WuxiaTheme.cinnabarRed : WuxiaTheme.bronzeGold.opacity(0.16)),
+                                                        in: RoundedRectangle(cornerRadius: 5)
+                                                    )
+                                                Text(MudRichText.parse(en.rawName).attributed)
+                                                    .font(WuxiaTheme.subheadlineFont.weight(.semibold))
+                                                Spacer(minLength: 4)
+                                                Text("Lv.\(en.level)")
+                                                    .font(.system(.caption, design: .monospaced, weight: .semibold))
+                                                    .foregroundStyle(WuxiaTheme.primaryInk)
+                                                if !en.rawEval.isEmpty {
+                                                    Text(MudRichText.parse(en.rawEval).attributed)
+                                                        .font(.caption2)
+                                                }
+                                            }
+                                            .padding(.vertical, 3)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                if !store.masterInspectFallbackNote.isEmpty {
+                                    Text(store.masterInspectFallbackNote)
+                                        .font(.caption2)
+                                        .foregroundStyle(WuxiaTheme.mutedInk)
+                                }
+                            }
                         }
                     }
-                    .padding(.horizontal, 4)
 
                     ForEach(store.masterSkills) { msk in
                         let isExpanded = store.inspectedSkillDesc?.id == msk.id
@@ -337,7 +427,11 @@ struct MasterTeachingSheet: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(MudRichText.parse(msk.rawName).attributed)
                                             .font(WuxiaTheme.subheadlineFont)
-                                        if isFollowerMode, let enId = msk.enabledSkillId,
+                                        if let slots = msk.enabledSlotsLabel, !slots.isEmpty {
+                                            Text("Lv.\(msk.level) · ★ 已激发：\(slots)")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(WuxiaTheme.jadeGreen)
+                                        } else if (isFollowerMode || isInspectMode), let enId = msk.enabledSkillId,
                                            let enSk = store.masterSkills.first(where: { $0.id == enId }) {
                                             Text("Lv.\(msk.level) · 已激发：\(enSk.plainName)")
                                                 .font(.caption2)

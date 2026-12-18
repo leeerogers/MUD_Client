@@ -574,10 +574,21 @@ public struct MudSkillEntry: Identifiable, Equatable, Sendable {
     public var expPercent: Int
     public var enabledSkillId: String?
     public var canEnables: [String]
+    public var enabledSlotsLabel: String? = nil
 
     public var isBaseSkill: Bool {
-        canEnables.isEmpty && ["unarmed", "force", "parry", "dodge", "sword", "blade", "club", "staff", "whip", "throwing", "literate"].contains(id)
+        canEnables.isEmpty && ["unarmed", "force", "parry", "dodge", "sword", "blade", "club", "staff", "whip", "throwing", "bite", "literate"].contains(id)
     }
+}
+
+public struct MudNpcEnableSummary: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let rawName: String
+    public let grade: Int
+    public let level: Int
+    public let slots: String
+    public let rawEval: String
+    public let isPrimary: Bool
 }
 
 public struct MudBookEntry: Identifiable, Equatable, Sendable {

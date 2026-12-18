@@ -309,6 +309,10 @@ public final class MudGameStore {
     public var masterOrFollowerTitle: String = ""
     public var activeMasterId: String?
     public var activeFollowerSkillOwnerId: String?
+    public var activeInspectNpcId: String?
+    public var masterInspectEnables: [MudNpcEnableSummary] = []
+    public var masterInspectFallbackNote: String = ""
+    public var inspectedEntityEquipDesc: String?
     public var masterSkills: [MudSkillEntry] = []
     public var masterSheetPot: Int = 0
     public var masterSheetSkillLimit: Int = 0
@@ -1012,7 +1016,7 @@ public final class MudGameStore {
                 if isShowingVendorSheet {
                     isShowingVendorSheet = false
                 }
-                if isShowingMasterSheet && activeMasterId != nil {
+                if isShowingMasterSheet && (activeMasterId != nil || activeInspectNpcId != nil) {
                     isShowingMasterSheet = false
                 }
                 if isShowingTradeSheet {
@@ -1082,7 +1086,7 @@ public final class MudGameStore {
             if isShowingVendorSheet && vendorSellerId == targetId {
                 isShowingVendorSheet = false
             }
-            if isShowingMasterSheet && activeMasterId == targetId {
+            if isShowingMasterSheet && (activeMasterId == targetId || activeInspectNpcId == targetId) {
                 isShowingMasterSheet = false
             }
             if isShowingTradeSheet && tradeTargetId == targetId {
@@ -1096,6 +1100,7 @@ public final class MudGameStore {
             let targetId = data["id"].stringValue
             let fallbackTitle = targetId.isEmpty ? "场景物件" : "江湖人物"
             let name = roomEntities.first(where: { $0.id == targetId })?.rawName ?? data["name"].string ?? fallbackTitle
+            inspectedEntityEquipDesc = nil
             activeEntitySheet = MudEntityDetail(
                 id: targetId,
                 rawName: name,
@@ -1416,6 +1421,11 @@ public final class MudGameStore {
             handleSkillsDialog(data, isMasterMode: false)
         case "master":
             handleSkillsDialog(data, isMasterMode: true)
+        case "npc_equip":
+            let desc = data["desc"].stringValue
+            if !desc.isEmpty {
+                inspectedEntityEquipDesc = desc
+            }
         case "jingmai":
             handleMeridianDialog(data)
         case "shibing":
@@ -2115,10 +2125,25 @@ public final class MudGameStore {
             if let t = data["title"].string, !t.isEmpty {
                 masterOrFollowerTitle = MudRichText.stripAllTags(t)
             }
-            if data["master"].string != nil || data["follower"].string != nil {
+            if data["master"].string != nil || data["follower"].string != nil || data["inspect"].string != nil {
                 activeMasterId = data["master"].string
                 activeFollowerSkillOwnerId = data["follower"].string
+                activeInspectNpcId = data["inspect"].string
             }
+            masterInspectEnables = (data["enables"].array ?? []).compactMap { item in
+                let sid = item["id"].stringValue
+                guard !sid.isEmpty else { return nil }
+                return MudNpcEnableSummary(
+                    id: sid,
+                    rawName: item["name"].stringValue,
+                    grade: item["grade"].intValue,
+                    level: item["level"].intValue,
+                    slots: item["slots"].stringValue,
+                    rawEval: item["eval"].stringValue,
+                    isPrimary: item["primary"].boolValue
+                )
+            }
+            masterInspectFallbackNote = data["attack_fallback"].stringValue
             if let arr = data["items"].array {
                 masterSkills = arr.compactMap(parseSkillEntry)
                 activeEntitySheet = nil
@@ -3324,6 +3349,7 @@ public final class MudGameStore {
         guard !sid.isEmpty else { return nil }
         let rawName = val["name"].stringValue
         let en = val["enable_skill"].string
+        let enSlots = val["enabled_slots"].string
         return MudSkillEntry(
             id: sid,
             rawName: rawName,
@@ -3332,7 +3358,8 @@ public final class MudGameStore {
             level: val["level"].intValue,
             expPercent: val["exp"].intValue,
             enabledSkillId: (en == nil || en == "none" || en == "false" || en?.isEmpty == true) ? nil : en,
-            canEnables: (val["can_enables"].array ?? []).compactMap { $0.string }
+            canEnables: (val["can_enables"].array ?? []).compactMap { $0.string },
+            enabledSlotsLabel: (enSlots?.isEmpty == true) ? nil : enSlots
         )
     }
 
@@ -3485,6 +3512,10 @@ public final class MudGameStore {
         inspectedBookDesc = nil
         inspectedLeaderboardDesc = nil
         leaderboardRuleDesc = nil
+        activeInspectNpcId = nil
+        masterInspectEnables = []
+        masterInspectFallbackNote = ""
+        inspectedEntityEquipDesc = nil
         isShowingVendorSheet = false
         isShowingMasterSheet = false
         isShowingTradeSheet = false

@@ -92,6 +92,36 @@ struct EntityInteractionSheet: View {
                                     .font(WuxiaTheme.logBodyFont)
                                     .lineSpacing(4)
                             }
+
+                            if let eqDesc = store.inspectedEntityEquipDesc, !eqDesc.isEmpty {
+                                Divider()
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        Label("穿戴装备详情", systemImage: "shield.lefthalf.filled")
+                                            .font(WuxiaTheme.captionFont.weight(.bold))
+                                            .foregroundStyle(WuxiaTheme.bronzeGold)
+                                        Spacer()
+                                        Button {
+                                            withAnimation(.easeInOut(duration: 0.15)) {
+                                                store.inspectedEntityEquipDesc = nil
+                                            }
+                                        } label: {
+                                            Text("收起")
+                                                .font(WuxiaTheme.captionFont)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                    Text(MudRichText.parse(eqDesc).attributed)
+                                        .font(WuxiaTheme.logBodyFont)
+                                        .lineSpacing(3)
+                                }
+                                .padding(10)
+                                .background(
+                                    WuxiaTheme.elevatedSlotBackground.opacity(0.8),
+                                    in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                )
+                            }
                         }
                     }
 
