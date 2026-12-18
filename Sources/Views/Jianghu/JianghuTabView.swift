@@ -561,8 +561,9 @@ struct JianghuTabView: View {
                         Text(act.title)
                             .font(WuxiaTheme.captionFont.weight(.bold))
                             .foregroundStyle(WuxiaTheme.primaryInk)
-                        if let firstDesc = act.descriptions.first {
-                            Text(MudRichText.stripAllTags(firstDesc))
+                        let bannerDesc = store.activeStateRollingDesc.isEmpty ? (act.descriptions.first ?? "") : store.activeStateRollingDesc
+                        if !bannerDesc.isEmpty {
+                            Text(MudRichText.stripAllTags(bannerDesc))
                                 .font(.caption2)
                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                                 .lineLimit(1)

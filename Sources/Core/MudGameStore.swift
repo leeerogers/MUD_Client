@@ -214,6 +214,9 @@ public final class MudGameStore {
     public var lastSubmittedInputPrompt: MudPendingInputPrompt?
     private var pendingConfirmBannerText: String?
     private var suppressNextRenamePromptUntil: Date = .distantPast
+    public var activeStateRollingDesc: String = ""
+    private var isSceneInBackground: Bool = false
+    private var stateFlavorTask: Task<Void, Never>?
 
     // MARK: - 行囊、穿戴、随从背包、给予交易、仓库/商店、拍卖行、商城
 
@@ -575,12 +578,14 @@ public final class MudGameStore {
     }
 
     public func handleSceneDidEnterBackground() {
+        isSceneInBackground = true
         MudBackgroundKeepAlive.shared.handleDidEnterBackground(
             shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
         )
     }
 
     public func handleSceneBecameActive() {
+        isSceneInBackground = false
         UIApplication.shared.isIdleTimerDisabled = keepScreenAwake && sessionStage == .inWorld
         MudBackgroundKeepAlive.shared.handleDidBecomeActive(
             shouldKeepAlive: sessionStage == .inWorld && keepBackgroundOnline
@@ -728,12 +733,18 @@ public final class MudGameStore {
         appendLogFrame(rawFrame)
     }
 
-    private func appendLogFrame(_ rawText: String, commands: [MudCommandButton] = []) {
+    private func appendLogFrame(
+        _ rawText: String,
+        commands: [MudCommandButton] = [],
+        evaluateAutomation: Bool = true
+    ) {
         let parsed = MudRichText.parse(rawText)
         let cleanPlain = parsed.plainText.trimmingCharacters(in: .whitespacesAndNewlines)
 
         // 实时捕获战报中的经验与潜能获取（如“你获得了1000点经验，1000点潜能。”）即时刷新顶/底栏潜能数值
-        syncExpAndPotFromLogIfPresent(cleanPlain)
+        if evaluateAutomation {
+            syncExpAndPotFromLogIfPresent(cleanPlain)
+        }
 
         // 连续相同且无交互按钮的提示（如刷屏“这里不允许战斗。”“等级提升了！”）自动折叠计数 ×N
         if commands.isEmpty,
@@ -750,8 +761,10 @@ public final class MudGameStore {
             } else {
                 pausedUnreadLogCount += 1
             }
-            detectInteractiveInputPrompt(plainText: parsed.plainText)
-            automation.evaluateIncomingLog(plainText: parsed.plainText)
+            if evaluateAutomation {
+                detectInteractiveInputPrompt(plainText: parsed.plainText)
+                automation.evaluateIncomingLog(plainText: parsed.plainText)
+            }
             return
         }
 
@@ -783,8 +796,49 @@ public final class MudGameStore {
             }
         }
 
-        detectInteractiveInputPrompt(plainText: parsed.plainText)
-        automation.evaluateIncomingLog(plainText: parsed.plainText)
+        if evaluateAutomation {
+            detectInteractiveInputPrompt(plainText: parsed.plainText)
+            automation.evaluateIncomingLog(plainText: parsed.plainText)
+        }
+    }
+
+    private func stopStateFlavorLoop() {
+        stateFlavorTask?.cancel()
+        stateFlavorTask = nil
+        activeStateRollingDesc = ""
+    }
+
+    private func startStateFlavorLoop(descriptions: [String], intervalMs: Int) {
+        stopStateFlavorLoop()
+        let cleanList = descriptions
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        guard !cleanList.isEmpty else { return }
+        activeStateRollingDesc = cleanList[0]
+        let clampedMs = max(2000, min(60000, intervalMs))
+        let sleepNs = UInt64(clampedMs) * 1_000_000
+
+        stateFlavorTask = Task { @MainActor [weak self] in
+            var lastPicked = ""
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: sleepNs)
+                guard !Task.isCancelled, let self else { break }
+                guard self.activityState != nil else { break }
+                guard self.sessionStage == .inWorld,
+                      self.connectionPhase == .connected,
+                      !self.isDead,
+                      !self.inCombat,
+                      !self.isSceneInBackground else {
+                    continue
+                }
+                let pool = cleanList.count > 1 ? cleanList.filter { $0 != lastPicked } : cleanList
+                if let chosen = (pool.randomElement() ?? cleanList.randomElement()) {
+                    lastPicked = chosen
+                    self.activeStateRollingDesc = chosen
+                    self.appendLogFrame(chosen, evaluateAutomation: false)
+                }
+            }
+        }
     }
 
     // MARK: - 26 类顶层数据包分发
@@ -1098,18 +1152,21 @@ public final class MudGameStore {
             if let stateTitle = data["state"].string, !stateTitle.isEmpty {
                 var descs: [String] = []
                 if let arr = data["desc"].array {
-                    descs = arr.compactMap { $0.string }
+                    descs = arr.compactMap { $0.string }.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
                 } else if let single = data["desc"].string, !single.isEmpty {
                     descs = [single]
                 }
+                let intervalMs = data["interval"].int ?? 5000
                 activityState = MudActivityState(
                     title: MudRichText.stripAllTags(stateTitle),
                     descriptions: descs,
                     noStop: data["no_stop"].boolValue,
                     commands: parseCommandButtons(data["commands"])
                 )
+                startStateFlavorLoop(descriptions: descs, intervalMs: intervalMs)
             } else {
                 let wasBusy = activityState != nil
+                stopStateFlavorLoop()
                 activityState = nil
                 if !meridianState.rushingId.isEmpty {
                     meridianState.rushingId = ""
@@ -1131,6 +1188,7 @@ public final class MudGameStore {
                     deathReliveCommands = []
                 }
             } else {
+                stopStateFlavorLoop()
                 isDead = true
                 let cmds = parseCommandButtons(data["commands"])
                 deathReliveCommands = cmds.isEmpty
@@ -3208,6 +3266,7 @@ public final class MudGameStore {
         userLevel = 0
         inCombat = false
         isDead = false
+        stopStateFlavorLoop()
         activityState = nil
         roomEntities = []
         activeEntitySheet = nil
