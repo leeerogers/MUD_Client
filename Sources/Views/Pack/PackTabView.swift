@@ -172,7 +172,7 @@ struct PackTabView: View {
                                                 store.sendCommand("eq \(item.id)")
                                             }
                                         } else if item.canUse {
-                                            WuxiaActionChip("使用", style: .secondary) {
+                                            WuxiaActionChip(item.primaryUseVerb, style: .secondary) {
                                                 store.sendCommand("use \(item.id)")
                                             }
                                         }
@@ -192,7 +192,7 @@ struct PackTabView: View {
                                     Button {
                                         store.sendCommand("use \(item.id)")
                                     } label: {
-                                        Label("使用一次", systemImage: "sparkles")
+                                        Label("\(item.primaryUseVerb)一次", systemImage: "sparkles")
                                     }
                                 }
                                 Button {
@@ -397,20 +397,21 @@ struct PackItemDetailSheet: View {
                     }
 
                     if curItem.canUse && curItem.count > 1 {
+                        let verb = curItem.primaryUseVerb
                         WuxiaCard {
                             VStack(alignment: .leading, spacing: 10) {
                                 HStack {
-                                    Text("批量服用/使用：\(Int(batchUseCount)) \(curItem.unit)")
+                                    Text(verb == "使用" ? "批量服用/使用：\(Int(batchUseCount)) \(curItem.unit)" : "批量\(verb)：\(Int(batchUseCount)) \(curItem.unit)")
                                         .font(WuxiaTheme.subheadlineFont)
                                     Spacer()
-                                    WuxiaActionChip("全部使用", style: .gold) {
+                                    WuxiaActionChip("全部\(verb)", style: .gold) {
                                         store.sendCommand("use all \(curItem.id)")
                                         dismiss()
                                     }
                                 }
                                 Slider(value: $batchUseCount, in: 1...Double(max(2, curItem.count)), step: 1)
                                     .tint(WuxiaTheme.cinnabarRed)
-                                WuxiaActionChip("确认使用 \(Int(batchUseCount)) \(curItem.unit)", style: .primary) {
+                                WuxiaActionChip("确认\(verb) \(Int(batchUseCount)) \(curItem.unit)", style: .primary) {
                                     store.sendCommand("use \(Int(batchUseCount)) \(curItem.id)")
                                     dismiss()
                                 }
@@ -452,7 +453,7 @@ struct PackItemDetailSheet: View {
                             }
                         }
                         if curItem.canUse {
-                            WuxiaActionChip("使用一次", style: .primary) {
+                            WuxiaActionChip("\(curItem.primaryUseVerb)一次", style: .primary) {
                                 store.sendCommand("use \(curItem.id)"); dismiss()
                             }
                             WuxiaActionChip("设为快捷", style: .secondary) {

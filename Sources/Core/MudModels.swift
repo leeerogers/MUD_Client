@@ -368,6 +368,21 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
     public var otype: Int
     /// `item[13] == 1` 自制神兵标记（支持洗练 `xilian` / 熔炼 `ronglian` / 题名 `rename`）
     public var isCustom: Bool
+    /// `item[14]` 服务端可选自定义主操作动词（如未开光铜人下发 `"开光"`）
+    public var useLabel: String? = nil
+
+    /// 是否为未开光周天铜人（无名小铜人 / 无名大铜人）
+    public var isUnconsecratedTongren: Bool {
+        plainName == "无名小铜人" || plainName == "无名大铜人"
+    }
+
+    /// 行囊主操作动词（默认「使用」，未开光铜人或服务端指定动词时显示「开光」等）
+    public var primaryUseVerb: String {
+        if let custom = useLabel, !custom.isEmpty {
+            return custom
+        }
+        return isUnconsecratedTongren ? "开光" : "使用"
+    }
 
     public static func fromTuple(_ arr: [MudJSONValue]) -> MudPackItem? {
         guard arr.count >= 2 else { return nil }
@@ -386,6 +401,7 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
         let isLock = arr.count > 11 ? arr[11].boolValue : false
         let otype = arr.count > 12 ? arr[12].intValue : (canEq ? 4 : (canStudy ? 1 : 0))
         let isCustom = arr.count > 13 ? arr[13].boolValue : false
+        let rawUseLabel = arr.count > 14 ? (arr[14].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
         return MudPackItem(
             id: itemId,
@@ -402,7 +418,8 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
             combineCount: combineCount,
             isLocked: isLock,
             otype: otype,
-            isCustom: isCustom
+            isCustom: isCustom,
+            useLabel: rawUseLabel.isEmpty ? nil : rawUseLabel
         )
     }
 }

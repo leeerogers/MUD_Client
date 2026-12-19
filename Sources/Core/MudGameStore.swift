@@ -1817,7 +1817,8 @@ public final class MudGameStore {
                         data["can_combine"],
                         data["locked"],
                         data["otype"],
-                        data["is_custom"]
+                        data["is_custom"],
+                        data["use_label"]
                     ]
                     if let added = MudPackItem.fromTuple(tuple) {
                         items.insert(added, at: 0)
