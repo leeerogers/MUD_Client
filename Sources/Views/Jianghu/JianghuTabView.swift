@@ -9,11 +9,6 @@ struct JianghuTabView: View {
     @State private var isSceneDescExpanded: Bool = false
     @State private var isSpatialCrossVisible: Bool = true
     @State private var isChannelBoxExpanded: Bool = true
-    @State private var isShowingCompassSheet: Bool = false
-    @State private var compassInitialSegment: Int = 1
-    @State private var isShowingChatSheet: Bool = false
-    @State private var isShowingGMPanel: Bool = false
-    @State private var isShowingCommandInput: Bool = false
     @State private var rawCommandDraft: String = ""
     @State private var isLogNearBottom: Bool = true
     @State private var buffFloatSavedOffset: CGSize = .zero
@@ -81,17 +76,17 @@ struct JianghuTabView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $isShowingCompassSheet) {
-            CompassAndMapSheet(store: store, selectedMode: compassInitialSegment)
+        .sheet(isPresented: $store.isShowingCompassSheet) {
+            CompassAndMapSheet(store: store, selectedMode: store.compassInitialSegment)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $isShowingChatSheet) {
+        .sheet(isPresented: $store.isShowingChatSheet) {
             ChannelChatSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
-        .sheet(isPresented: $isShowingGMPanel) {
+        .sheet(isPresented: $store.isShowingGMPanel) {
             GMConsoleSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -156,9 +151,9 @@ struct JianghuTabView: View {
                 .accessibilityLabel(isSpatialCrossVisible ? "收起主屏方位盘" : "展开主屏方位盘")
 
                 Button {
-                    compassInitialSegment = 1
+                    store.compassInitialSegment = 1
                     store.sendCommand("map here", fromAutomation: true)
-                    isShowingCompassSheet = true
+                    store.isShowingCompassSheet = true
                 } label: {
                     Label("舆图", systemImage: "map.fill")
                         .font(WuxiaTheme.captionFont.weight(.semibold))
@@ -605,7 +600,7 @@ struct JianghuTabView: View {
                 Button {
                     WuxiaHaptics.lightTap()
                     store.unreadChatCount = 0
-                    isShowingChatSheet = true
+                    store.isShowingChatSheet = true
                 } label: {
                     HStack(spacing: 5) {
                         Image(systemName: "bubble.left.and.bubble.right.fill")
@@ -700,7 +695,7 @@ struct JianghuTabView: View {
                 if recentMessages.isEmpty {
                     Button {
                         store.unreadChatCount = 0
-                        isShowingChatSheet = true
+                        store.isShowingChatSheet = true
                     } label: {
                         HStack(spacing: 6) {
                             Text("【闲聊】暂无最新江湖传音，点击此处在世界 / 门派频道发言…")
@@ -733,7 +728,7 @@ struct JianghuTabView: View {
                         .contentShape(Rectangle())
                         .onTapGesture {
                             store.unreadChatCount = 0
-                            isShowingChatSheet = true
+                            store.isShowingChatSheet = true
                         }
                         .onAppear {
                             chatProxy.scrollTo("__MINI_CHAT_BOTTOM__", anchor: .bottom)
@@ -888,7 +883,7 @@ struct JianghuTabView: View {
                         if store.isAdmin {
                             Button {
                                 WuxiaHaptics.lightTap()
-                                isShowingGMPanel = true
+                                store.isShowingGMPanel = true
                             } label: {
                                 HStack(spacing: 3) {
                                     Image(systemName: "crown.fill")
@@ -1537,10 +1532,10 @@ struct JianghuTabView: View {
                 Button {
                     WuxiaHaptics.lightTap()
                     withAnimation(.easeInOut(duration: 0.18)) {
-                        isShowingCommandInput.toggle()
+                        store.isShowingCommandInput.toggle()
                     }
                 } label: {
-                    Image(systemName: isShowingCommandInput ? "keyboard.chevron.compact.down" : "terminal")
+                    Image(systemName: store.isShowingCommandInput ? "keyboard.chevron.compact.down" : "terminal")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(WuxiaTheme.primaryInk)
                         .frame(width: 34, height: 26)
@@ -1551,7 +1546,7 @@ struct JianghuTabView: View {
             }
             .padding(.horizontal, 12)
 
-            if isShowingCommandInput {
+            if store.isShowingCommandInput {
                 HStack(spacing: 8) {
                     TextField("输入原始指令（如 look / dazuo / gm help）", text: $rawCommandDraft)
                         .textInputAutocapitalization(.never)
@@ -1638,6 +1633,14 @@ struct JianghuTabView: View {
                 ForEach(store.generalActions.filter { !builtinCmds.contains($0.cmd) }) { act in
                     compactQuickPill(act.name, icon: "bolt.fill", tint: WuxiaTheme.primaryInk, fill: WuxiaTheme.elevatedSlotBackground, border: WuxiaTheme.hairlineBorder) {
                         store.sendCommand(act.cmd)
+                    }
+                }
+
+                // 服务端 `ui_hud.action_pills` 动态注入的日常/活动胶囊动作（无下发时零占位）
+                ForEach(store.hudActionPills) { pill in
+                    let pillTint = WuxiaTheme.mudColor(pill.colorTag)
+                    compactQuickPill(pill.label, icon: pill.icon, tint: pillTint, fill: pillTint.opacity(0.14), border: pillTint.opacity(0.55)) {
+                        store.sendCommand(pill.cmd)
                     }
                 }
             }

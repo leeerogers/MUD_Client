@@ -82,6 +82,46 @@ public enum MudMainTab: Int, CaseIterable, Identifiable, Sendable {
         case .guide: return "text.book.closed.fill"
         }
     }
+
+    public static func resolve(_ raw: String) -> MudMainTab? {
+        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !key.isEmpty else { return nil }
+        if let intVal = Int(key), let t = MudMainTab(rawValue: intVal) {
+            return t
+        }
+        switch key {
+        case "jianghu", "main", "home", "close": return .jianghu
+        case "characterpack", "pack", "character", "bag", "score", "store", "warehouse", "equipped", "eq": return .characterPack
+        case "martial", "skills", "skill", "sbook", "bookshelf", "enable": return .martial
+        case "market", "shop", "mall", "pm", "auction": return .market
+        case "realms", "fb", "jh", "dungeon", "ar": return .realms
+        case "tasks", "task", "events", "event": return .tasks
+        case "mail", "message", "inbox": return .mail
+        case "social", "relation", "team", "party": return .social
+        case "rank", "stats", "leaderboard": return .rank
+        case "automation", "settings", "setting", "ota": return .automation
+        case "cultivation", "jingmai", "meridian", "zichuang", "shibing": return .cultivation
+        case "guide", "help": return .guide
+        default: return nil
+        }
+    }
+
+    public var badgeAliases: [String] {
+        switch self {
+        case .jianghu: return ["jianghu"]
+        case .characterPack: return ["characterPack", "pack", "character", "score", "store"]
+        case .martial: return ["martial", "skills"]
+        case .market: return ["market", "shop", "pm", "auction"]
+        case .realms: return ["realms", "fb", "jh"]
+        case .tasks: return ["tasks", "events"]
+        case .mail: return ["mail", "message"]
+        case .social: return ["social", "relation", "team", "party"]
+        case .rank: return ["rank", "stats"]
+        case .automation: return ["automation", "settings", "ota"]
+        case .cultivation: return ["cultivation", "jingmai", "zichuang", "shibing"]
+        case .guide: return ["guide", "help"]
+        }
+    }
 }
 
 /// 武神传说2 全局响应式状态中枢（完整对接 26 类顶层数据包与 18 类 dialog 子协议）
@@ -123,6 +163,27 @@ public final class MudGameStore {
     public var sessionStage: MudSessionStage = .unauthenticated
     public var selectedTab: MudMainTab = .jianghu
     public var activeCultivationSubTab: MudCultivationSubTab = .meridian
+    // 全局通用 UI 子页签与内置抽屉受控状态（支持服务端 `ui_nav` 任意深链跳转与开关）
+    public var activeCharacterSection: Int = 0 // 0背包 1穿戴 2属性 3仓库
+    public var activeBagFilterType: Int = -1   // -1全部 4装备 0丹药 1秘籍 2宝石 3材料
+    public var selectedPackItemForDetail: MudPackItem?
+    public var customForgeTargetItem: MudPackItem?
+    public var activeMartialSubTab: Int = 0    // 0配招 1武功 2书架
+    public var activeMarketMode: Int = 0       // 0奇珍商城 1全服拍卖行
+    public var activeMallSubTab: Int = 0       // 0..2 商城分类
+    public var activeJhCategory: String = "fb" // "fb" | "ar"
+    public var activeTasksMode: Int = 0        // 0日常主线 1盛事福利
+    public var activeSocialSubTab: Int = 0     // 0随从家眷 1同行队伍 2江湖帮派
+    public var activeRankType: String = "score"
+    public var activeRankSubFilter: String = ""
+    public var activeAutomationSubTab: Int = 0 // 0挂机与账号 1触发器与宏 2JS脚本
+    public var activeGuideCategory: String = "all"
+    public var activeGuideSearch: String = ""
+    public var isShowingCompassSheet: Bool = false
+    public var compassInitialSegment: Int = 1
+    public var isShowingChatSheet: Bool = false
+    public var isShowingGMPanel: Bool = false
+    public var isShowingCommandInput: Bool = false
 
     public var activeUsername: String = ""
     public var activeCertU: String = ""
@@ -216,6 +277,9 @@ public final class MudGameStore {
     public var activeSduiModal: MudSduiModal?
     public var hudExtraRailButtons: [MudSduiHudButton] = []
     public var hudRailBadges: [String: Int] = [:]
+    public var hudDockBadges: [String: Int] = [:]
+    public var hudActionPills: [MudSduiHudButton] = []
+    public var hudPackLinks: [MudSduiButton] = []
     public var serverGuideBook: MudServerGuideBook?
     private let guideBookCacheKey = "wushen_server_guide_book_v1"
     public var pendingInputPrompt: MudPendingInputPrompt?
@@ -1007,7 +1071,7 @@ public final class MudGameStore {
             sendCommand("message", fromAutomation: true)
             sendCommand("ota", fromAutomation: true)
             let cachedGuideVer = serverGuideBook?.version ?? ""
-            sendCommand(cachedGuideVer.isEmpty ? "uiver 1" : "uiver 1 \(cachedGuideVer)", fromAutomation: true)
+            sendCommand(cachedGuideVer.isEmpty ? "uiver 2" : "uiver 2 \(cachedGuideVer)", fromAutomation: true)
 
         case "loginerror":
             let msg = MudRichText.stripAllTags(data["msg"].string ?? "登录会话已失效，请重新登录")
@@ -1322,30 +1386,19 @@ public final class MudGameStore {
             }
 
         case "warn":
-            let cmds = parseCommandButtons(data["cmds"])
-            let kind = data["kind"].stringValue
-            let title = MudRichText.stripAllTags(data["title"].stringValue)
-            let toast = MudWarnToast(
-                rawContent: data["content"].stringValue,
-                commands: cmds,
-                kind: kind,
-                title: title
-            )
-            if kind == "quest_next" && isShowingVendorSheet {
-                isShowingVendorSheet = false
-            }
-            activeWarnToast = toast
-            WuxiaHaptics.notify(kind == "quest_next" ? .success : .warning)
-            if cmds.isEmpty, let autoMs = data["time"].int, autoMs > 0 {
-                let toastId = toast.id
-                let delayNs = UInt64(max(1000, min(autoMs, 15000))) * 1_000_000
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(nanoseconds: delayNs)
-                    if self?.activeWarnToast?.id == toastId {
-                        self?.activeWarnToast = nil
-                    }
-                }
-            }
+            handleUiToastPacket(data, isLegacyWarn: true)
+
+        case "ui_toast":
+            handleUiToastPacket(data, isLegacyWarn: false)
+
+        case "ui_nav":
+            handleUiNavPacket(data)
+
+        case "ui_prompt":
+            handleUiPromptPacket(data)
+
+        case "ui_action":
+            handleUiActionPacket(data)
 
         case "ui_modal":
             let incoming = MudSduiModal.parse(from: data)
@@ -1388,6 +1441,23 @@ public final class MudGameStore {
                     nextBadges[k] = v.intValue
                 }
                 hudRailBadges = nextBadges
+            }
+            if let dockObj = data["dock_badges"].object {
+                var nextDock: [String: Int] = [:]
+                for (k, v) in dockObj {
+                    nextDock[k] = v.intValue
+                }
+                hudDockBadges = nextDock
+            }
+            if let pillsArr = data["action_pills"].array {
+                hudActionPills = pillsArr.enumerated().compactMap { idx, item in
+                    MudSduiHudButton.parse(from: item, fallbackIndex: idx)
+                }
+            }
+            if let linksArr = data["pack_links"].array {
+                hudPackLinks = linksArr.enumerated().compactMap { idx, item in
+                    MudSduiButton.parse(from: item, fallbackIndex: idx)
+                }
             }
 
         case "guide_data":
@@ -1478,6 +1548,9 @@ public final class MudGameStore {
 
     private func handleDialogPacket(_ data: MudJSONValue) {
         let dialogName = data["dialog"].stringValue
+        if handleUniversalDialogNavigation(dialogName: dialogName, data: data) {
+            return
+        }
         switch dialogName {
         case "pack":
             handlePackDialog(data, isFollower: false)
@@ -1818,7 +1891,9 @@ public final class MudGameStore {
                         data["locked"],
                         data["otype"],
                         data["is_custom"],
-                        data["use_label"]
+                        data["use_label"],
+                        data["action_cmd"],
+                        data["action_style"]
                     ]
                     if let added = MudPackItem.fromTuple(tuple) {
                         items.insert(added, at: 0)
@@ -3618,6 +3693,558 @@ public final class MudGameStore {
         zichuangState = MudZichuangState()
         gmAuditState = MudGMAuditState()
         activeCultivationSubTab = .meridian
+        activeCharacterSection = 0
+        activeBagFilterType = -1
+        selectedPackItemForDetail = nil
+        customForgeTargetItem = nil
+        activeMartialSubTab = 0
+        activeMarketMode = 0
+        activeMallSubTab = 0
+        activeJhCategory = "fb"
+        activeTasksMode = 0
+        activeSocialSubTab = 0
+        activeRankType = "score"
+        activeRankSubFilter = ""
+        activeAutomationSubTab = 0
+        activeGuideCategory = "all"
+        activeGuideSearch = ""
+        isShowingCompassSheet = false
+        isShowingChatSheet = false
+        isShowingGMPanel = false
+        isShowingCommandInput = false
+        hudDockBadges = [:]
+        hudActionPills = []
+        hudPackLinks = []
+    }
+
+    // MARK: - 全局通用 UI 指令引擎（SDUI v2：`ui_nav` / `ui_toast` / `ui_prompt` / `ui_action` / 全 dialog 通用 close & open）
+
+    public func triggerTabRefresh(for tab: MudMainTab) {
+        switch tab {
+        case .jianghu:
+            break
+        case .characterPack:
+            sendCommand("pack", fromAutomation: true)
+            sendCommand("score", fromAutomation: true)
+            sendCommand("score2", fromAutomation: true)
+            sendCommand("score title", fromAutomation: true)
+            if activeCharacterSection == 3 {
+                sendCommand("store", fromAutomation: true)
+            }
+        case .martial:
+            sendCommand("score", fromAutomation: true)
+            sendCommand("cha", fromAutomation: true)
+            if activeMartialSubTab == 2 {
+                sendCommand("sbook", fromAutomation: true)
+            }
+        case .market:
+            if activeMarketMode == 1 {
+                sendCommand("pm list", fromAutomation: true)
+            } else {
+                sendCommand("shop", fromAutomation: true)
+                sendCommand("pm list", fromAutomation: true)
+            }
+        case .realms:
+            sendCommand("jh", fromAutomation: true)
+        case .tasks:
+            sendCommand("tasks", fromAutomation: true)
+            sendCommand("events", fromAutomation: true)
+        case .mail:
+            sendCommand("message", fromAutomation: true)
+            if let sid = selectedMailSenderId {
+                sendCommand("message \(sid)", fromAutomation: true)
+            }
+        case .social:
+            sendCommand("relation", fromAutomation: true)
+            sendCommand("team", fromAutomation: true)
+            sendCommand("party load", fromAutomation: true)
+        case .rank:
+            let cmd = activeRankSubFilter.isEmpty ? "stats \(activeRankType)" : "stats \(activeRankType) \(activeRankSubFilter)"
+            sendCommand(cmd, fromAutomation: true)
+        case .automation:
+            sendCommand("ota", fromAutomation: true)
+        case .cultivation:
+            sendCommand("score", fromAutomation: true)
+            switch activeCultivationSubTab {
+            case .meridian:
+                sendCommand("jingmai", fromAutomation: true)
+            case .zichuang:
+                sendCommand("zichuang", fromAutomation: true)
+            case .shibing:
+                let sel = shibingState.selectedId
+                sendCommand(sel.isEmpty ? "shibing" : "shibing select \(sel)", fromAutomation: true)
+                sendCommand("pack", fromAutomation: true)
+            }
+        case .guide:
+            let ver = serverGuideBook?.version ?? ""
+            sendCommand(ver.isEmpty ? "help sync" : "help sync \(ver)", fromAutomation: true)
+        }
+    }
+
+    public func closeAllSheets(includeSdui: Bool = false) {
+        isShowingVendorSheet = false
+        isShowingMasterSheet = false
+        isShowingTradeSheet = false
+        isShowingFollowerPackSheet = false
+        isShowingShenxingSheet = false
+        isShowingCompassSheet = false
+        isShowingChatSheet = false
+        isShowingGMPanel = false
+        isShowingCommandInput = false
+        isShowingBuffFloat = false
+        activeEntitySheet = nil
+        selectedPackItemForDetail = nil
+        customForgeTargetItem = nil
+        if includeSdui {
+            dismissActiveSduiModal()
+            activeWarnToast = nil
+            pendingInputPrompt = nil
+        }
+    }
+
+    public func setSheetVisibility(_ rawKey: String, isOpen: Bool) {
+        let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch key {
+        case "all":
+            if !isOpen { closeAllSheets(includeSdui: true) }
+        case "shenxing":
+            if isOpen {
+                shenxingNotice = nil
+                isShowingShenxingSheet = true
+                sendCommand("shenxing", fromAutomation: true)
+            } else {
+                isShowingShenxingSheet = false
+            }
+        case "compass":
+            if isOpen { compassInitialSegment = 0 }
+            isShowingCompassSheet = isOpen
+        case "map":
+            if isOpen {
+                compassInitialSegment = 1
+                sendCommand("map", fromAutomation: true)
+            }
+            isShowingCompassSheet = isOpen
+        case "chat", "channel":
+            if isOpen { unreadChatCount = 0 }
+            isShowingChatSheet = isOpen
+        case "vendor", "list":
+            isShowingVendorSheet = isOpen
+        case "master":
+            isShowingMasterSheet = isOpen
+        case "trade":
+            isShowingTradeSheet = isOpen
+        case "follower_pack", "pack2":
+            isShowingFollowerPackSheet = isOpen
+        case "entity":
+            if !isOpen { activeEntitySheet = nil }
+        case "pack_detail":
+            if !isOpen { selectedPackItemForDetail = nil }
+        case "custom_forge", "forge":
+            if !isOpen { customForgeTargetItem = nil }
+        case "buff":
+            isShowingBuffFloat = isOpen
+        case "sdui", "modal":
+            if !isOpen { dismissActiveSduiModal() }
+        case "warn", "toast":
+            if !isOpen { activeWarnToast = nil }
+        case "prompt", "input":
+            if !isOpen { pendingInputPrompt = nil }
+        case "command_input", "terminal":
+            isShowingCommandInput = isOpen
+        case "gm":
+            isShowingGMPanel = isOpen ? isAdmin : false
+        default:
+            break
+        }
+    }
+
+    public func applySubTabSelection(for tab: MudMainTab, rawTabAlias: String = "", subKey: String = "", filterKey: String = "") {
+        let alias = rawTabAlias.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let sub = subKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let flt = filterKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        let effectiveSub = sub.isEmpty ? alias : sub
+
+        switch tab {
+        case .characterPack:
+            switch effectiveSub {
+            case "0", "bag", "pack": activeCharacterSection = 0
+            case "1", "equipped", "eq": activeCharacterSection = 1
+            case "2", "score", "attr": activeCharacterSection = 2
+            case "3", "warehouse", "store": activeCharacterSection = 3
+            default: break
+            }
+            switch flt.lowercased() {
+            case "-1", "all": activeBagFilterType = -1
+            case "4", "equip", "eq": activeBagFilterType = 4
+            case "0", "drug": activeBagFilterType = 0
+            case "1", "book": activeBagFilterType = 1
+            case "2", "gem", "stone": activeBagFilterType = 2
+            case "3", "material", "mat": activeBagFilterType = 3
+            default: break
+            }
+
+        case .martial:
+            switch effectiveSub {
+            case "0", "enable", "slots": activeMartialSubTab = 0
+            case "1", "skills", "all": activeMartialSubTab = 1
+            case "2", "bookshelf", "books", "sbook": activeMartialSubTab = 2
+            default: break
+            }
+
+        case .market:
+            switch effectiveSub {
+            case "0", "mall", "shop": activeMarketMode = 0
+            case "1", "auction", "pm": activeMarketMode = 1
+            default: break
+            }
+            if let mallIdx = Int(flt), (0...2).contains(mallIdx) {
+                activeMallSubTab = mallIdx
+            }
+
+        case .realms:
+            if effectiveSub == "ar" || effectiveSub == "1" {
+                activeJhCategory = "ar"
+            } else if effectiveSub == "fb" || effectiveSub == "0" {
+                activeJhCategory = "fb"
+            }
+
+        case .tasks:
+            switch effectiveSub {
+            case "0", "daily", "tasks", "task": activeTasksMode = 0
+            case "1", "events", "event": activeTasksMode = 1
+            default: break
+            }
+
+        case .cultivation:
+            switch effectiveSub {
+            case "0", "meridian", "jingmai": activeCultivationSubTab = .meridian
+            case "1", "zichuang": activeCultivationSubTab = .zichuang
+            case "2", "shibing": activeCultivationSubTab = .shibing
+            default: break
+            }
+
+        case .social:
+            switch effectiveSub {
+            case "0", "relation", "follower": activeSocialSubTab = 0
+            case "1", "team": activeSocialSubTab = 1
+            case "2", "party": activeSocialSubTab = 2
+            default: break
+            }
+
+        case .rank:
+            if !sub.isEmpty {
+                activeRankType = sub
+            }
+            if !filterKey.isEmpty {
+                activeRankSubFilter = (flt == "all") ? "" : flt
+            }
+
+        case .automation:
+            switch effectiveSub {
+            case "0", "general", "ota": activeAutomationSubTab = 0
+            case "1", "triggers", "macro": activeAutomationSubTab = 1
+            case "2", "scripts", "js": activeAutomationSubTab = 2
+            default: break
+            }
+
+        case .guide:
+            if !sub.isEmpty {
+                activeGuideCategory = sub
+            }
+            if !filterKey.isEmpty {
+                activeGuideSearch = (flt == "clear") ? "" : flt
+            }
+
+        case .jianghu, .mail:
+            break
+        }
+    }
+
+    public func executeSduiButtonEffects(_ btn: MudSduiButton) {
+        if !btn.copyText.isEmpty {
+            UIPasteboard.general.string = btn.copyText
+            WuxiaHaptics.notify(.success)
+        }
+        if !btn.closeTab.isEmpty {
+            let ct = btn.closeTab.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if ct == "any" || ct == "all" || ct == "1" || ct == "true" {
+                selectedTab = .jianghu
+            } else if let target = MudMainTab.resolve(ct), selectedTab == target {
+                selectedTab = .jianghu
+            }
+        }
+        if !btn.openSheet.isEmpty {
+            setSheetVisibility(btn.openSheet, isOpen: true)
+        }
+        if !btn.openTab.isEmpty, let targetTab = MudMainTab.resolve(btn.openTab) {
+            applySubTabSelection(for: targetTab, rawTabAlias: btn.openTab, subKey: btn.openSubTab)
+            selectedTab = targetTab
+            if targetTab != .jianghu && btn.cmd.isEmpty {
+                triggerTabRefresh(for: targetTab)
+            }
+        } else if !btn.openSubTab.isEmpty && selectedTab != .jianghu {
+            applySubTabSelection(for: selectedTab, subKey: btn.openSubTab)
+        }
+    }
+
+    private func handleUniversalDialogNavigation(dialogName: String, data: MudJSONValue) -> Bool {
+        // 1. 任意 dialog 支持携带 `open_tab` / `sub_tab` 实现服务端一键深链跳页
+        let openTabRaw = data["open_tab"].stringValue
+        let subTabRaw = data["sub_tab"].stringValue
+        if !openTabRaw.isEmpty, let targetTab = MudMainTab.resolve(openTabRaw) {
+            applySubTabSelection(for: targetTab, rawTabAlias: openTabRaw, subKey: subTabRaw)
+            selectedTab = targetTab
+        } else if data["open"].boolValue, let mappedTab = Self.defaultTabForDialog(dialogName) {
+            applySubTabSelection(for: mappedTab, rawTabAlias: dialogName, subKey: subTabRaw)
+            selectedTab = mappedTab
+        } else if !subTabRaw.isEmpty, let mappedTab = Self.defaultTabForDialog(dialogName) {
+            applySubTabSelection(for: mappedTab, rawTabAlias: dialogName, subKey: subTabRaw)
+        }
+
+        // 2. 全部 18+ 类 dialog 统一支持 `close: 1` / `close: true` / `close: "all"` 关闭对应原生面板或抽屉
+        guard !data["close"].isNull else { return false }
+        let closeStr = data["close"].stringValue.lowercased()
+        let shouldClose = data["close"].boolValue || closeStr == "all" || closeStr == "any"
+        guard shouldClose else { return false }
+
+        if closeStr == "all" {
+            closeAllSheets(includeSdui: false)
+            selectedTab = .jianghu
+        } else {
+            switch dialogName {
+            case "list":
+                isShowingVendorSheet = false
+            case "master":
+                isShowingMasterSheet = false
+            case "trade":
+                isShowingTradeSheet = false
+            case "pack2":
+                isShowingFollowerPackSheet = false
+            case "shenxing":
+                isShowingShenxingSheet = false
+            case "jh":
+                if selectedTab == .realms || selectedTab == .tasks {
+                    selectedTab = .jianghu
+                }
+            default:
+                if closeStr == "any" {
+                    selectedTab = .jianghu
+                } else if let mappedTab = Self.defaultTabForDialog(dialogName) {
+                    if selectedTab == mappedTab {
+                        selectedTab = .jianghu
+                    }
+                }
+            }
+        }
+
+        if dialogName == "events" {
+            sendCommand("events", fromAutomation: true)
+        }
+        return true
+    }
+
+    private static func defaultTabForDialog(_ dialogName: String) -> MudMainTab? {
+        switch dialogName {
+        case "pack", "score": return .characterPack
+        case "skills": return .martial
+        case "shop", "pm": return .market
+        case "jh": return .realms
+        case "tasks", "events": return .tasks
+        case "message": return .mail
+        case "relation", "team", "party": return .social
+        case "stats": return .rank
+        case "ota": return .automation
+        case "jingmai", "shibing", "zichuang": return .cultivation
+        default: return nil
+        }
+    }
+
+    private func handleUiNavPacket(_ data: MudJSONValue) {
+        if data["close_all"].boolValue {
+            closeAllSheets(includeSdui: true)
+            selectedTab = .jianghu
+        } else if data["close_sheets"].boolValue {
+            closeAllSheets(includeSdui: false)
+        }
+
+        if !data["close"].isNull {
+            if let closeTarget = data["close"].string, !closeTarget.isEmpty {
+                let lowered = closeTarget.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                if lowered == "all" {
+                    closeAllSheets(includeSdui: true)
+                    selectedTab = .jianghu
+                } else if lowered == "any" || lowered == "tab" || lowered == "true" || lowered == "1" {
+                    selectedTab = .jianghu
+                } else if let targetTab = MudMainTab.resolve(lowered) {
+                    if selectedTab == targetTab {
+                        selectedTab = .jianghu
+                    }
+                } else {
+                    setSheetVisibility(lowered, isOpen: false)
+                }
+            } else if data["close"].boolValue {
+                selectedTab = .jianghu
+            }
+        }
+
+        let sheetName = data["sheet"].stringValue
+        if !sheetName.isEmpty {
+            let shouldOpen = data["sheet_open"].isNull ? !data["close_sheet"].boolValue : data["sheet_open"].boolValue
+            setSheetVisibility(sheetName, isOpen: shouldOpen)
+        }
+
+        let rawTab = data["tab"].string ?? data["open"].stringValue
+        let subKey = data["sub"].string ?? data["sub_tab"].stringValue
+        let filterKey = data["filter"].stringValue
+        if !rawTab.isEmpty, let targetTab = MudMainTab.resolve(rawTab) {
+            applySubTabSelection(for: targetTab, rawTabAlias: rawTab, subKey: subKey, filterKey: filterKey)
+            selectedTab = targetTab
+            let shouldRefresh = data["refresh"].isNull ? true : data["refresh"].boolValue
+            if shouldRefresh && targetTab != .jianghu {
+                triggerTabRefresh(for: targetTab)
+            }
+        } else if !subKey.isEmpty || !filterKey.isEmpty {
+            applySubTabSelection(for: selectedTab, subKey: subKey, filterKey: filterKey)
+        }
+
+        if let singleCmd = data["cmd"].string, !singleCmd.isEmpty {
+            sendCommand(singleCmd, fromAutomation: data["silent"].boolValue)
+        }
+        if let cmdArr = data["cmds"].array {
+            for c in cmdArr {
+                let s = c.stringValue
+                if !s.isEmpty {
+                    sendCommand(s, fromAutomation: data["silent"].boolValue)
+                }
+            }
+        }
+    }
+
+    private func triggerHapticByName(_ rawMode: String, defaultMode: String) {
+        let mode = (rawMode.isEmpty ? defaultMode : rawMode).trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        switch mode {
+        case "none", "off", "silent", "0":
+            break
+        case "light", "tap":
+            WuxiaHaptics.lightTap()
+        case "success", "ok":
+            WuxiaHaptics.notify(.success)
+        case "error", "danger":
+            WuxiaHaptics.notify(.error)
+        default:
+            WuxiaHaptics.notify(.warning)
+        }
+    }
+
+    private func handleUiToastPacket(_ data: MudJSONValue, isLegacyWarn: Bool) {
+        if data["close"].boolValue {
+            activeWarnToast = nil
+            return
+        }
+        let content = data["content"].string ?? data["text"].stringValue
+        guard !content.isEmpty else { return }
+        let cmds = parseCommandButtons(data["cmds"])
+        let kind = data["kind"].stringValue
+        let title = MudRichText.stripAllTags(data["title"].stringValue)
+        let icon = data["icon"].string ?? (isLegacyWarn ? "" : "sparkles")
+        let tintTag = data["tint"].string ?? data["color"].string ?? (isLegacyWarn ? "" : "HIY")
+        let toast = MudWarnToast(
+            rawContent: content,
+            commands: cmds,
+            kind: kind,
+            title: title,
+            icon: icon,
+            tintTag: tintTag
+        )
+        if kind == "quest_next" && isShowingVendorSheet {
+            isShowingVendorSheet = false
+        }
+        activeWarnToast = toast
+        let defaultHaptic = isLegacyWarn ? (kind == "quest_next" ? "success" : "warning") : "none"
+        triggerHapticByName(data["haptic"].stringValue, defaultMode: defaultHaptic)
+
+        let autoMs = data["duration_ms"].int ?? data["time"].int ?? (isLegacyWarn ? 0 : 2800)
+        if cmds.isEmpty && autoMs > 0 {
+            let toastId = toast.id
+            let delayNs = UInt64(max(800, min(autoMs, 20000))) * 1_000_000
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delayNs)
+                if self?.activeWarnToast?.id == toastId {
+                    self?.activeWarnToast = nil
+                }
+            }
+        }
+    }
+
+    private func handleUiPromptPacket(_ data: MudJSONValue) {
+        if data["close"].boolValue {
+            pendingInputPrompt = nil
+            return
+        }
+        let title = MudRichText.stripAllTags(data["title"].string ?? "江湖输入")
+        let msg = MudRichText.stripAllTags(data["message"].string ?? data["prompt"].stringValue)
+        pendingInputPrompt = MudPendingInputPrompt(
+            title: title,
+            promptText: msg,
+            placeholder: MudRichText.stripAllTags(data["placeholder"].string ?? "请输入内容"),
+            cancelCommand: data["cancel_cmd"].stringValue,
+            defaultValue: data["default_value"].stringValue,
+            submitLabel: MudRichText.stripAllTags(data["submit_label"].string ?? "确认提交"),
+            cancelLabel: MudRichText.stripAllTags(data["cancel_label"].string ?? "取消"),
+            cmdTemplate: data["cmd_template"].stringValue,
+            keyboard: data["keyboard"].string ?? "text"
+        )
+        triggerHapticByName(data["haptic"].stringValue, defaultMode: "light")
+    }
+
+    private func handleUiActionPacket(_ data: MudJSONValue) {
+        if let copyStr = data["copy_text"].string ?? data["copy"].string, !copyStr.isEmpty {
+            UIPasteboard.general.string = copyStr
+        }
+        if let hap = data["haptic"].string, !hap.isEmpty {
+            triggerHapticByName(hap, defaultMode: "light")
+        }
+        if data["clear_log"].boolValue {
+            logLines.removeAll()
+            pausedUnreadLogCount = 0
+        }
+        if data["scroll_bottom"].boolValue {
+            autoScrollLog = true
+            logScrollRevision &+= 1
+        }
+        if let toastText = data["toast"].string, !toastText.isEmpty {
+            handleUiToastPacket(.object([
+                "content": .string(toastText),
+                "icon": .string(data["icon"].string ?? "checkmark.circle.fill"),
+                "tint": .string(data["tint"].string ?? "HIG"),
+                "duration_ms": .int(data["duration_ms"].int ?? 2200),
+                "haptic": .string("none")
+            ]), isLegacyWarn: false)
+        }
+        let delayMs = max(0, min(30000, data["delay_ms"].intValue))
+        var cmdsToRun: [String] = []
+        if let single = data["cmd"].string, !single.isEmpty {
+            cmdsToRun.append(single)
+        }
+        if let arr = data["cmds"].array {
+            cmdsToRun.append(contentsOf: arr.map(\.stringValue).filter { !$0.isEmpty })
+        }
+        if !cmdsToRun.isEmpty {
+            let silent = data["silent"].boolValue
+            if delayMs > 0 {
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
+                    guard let self else { return }
+                    for c in cmdsToRun {
+                        self.sendCommand(c, fromAutomation: silent)
+                    }
+                }
+            } else {
+                for c in cmdsToRun {
+                    sendCommand(c, fromAutomation: silent)
+                }
+            }
+        }
     }
 
     // MARK: - 神行快速移动与特殊地点校验

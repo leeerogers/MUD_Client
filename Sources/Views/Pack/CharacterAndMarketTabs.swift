@@ -21,7 +21,6 @@ struct CharacterPackTabView: View {
         }
     }
 
-    @State private var activeSection: SubSection = .bag
     @State private var showFollowerScore: Bool = false
     @State private var inspectedEqSlot: MudEquippedSlotItem?
 
@@ -63,17 +62,17 @@ struct CharacterPackTabView: View {
                 .padding(.bottom, 4)
                 .background(WuxiaTheme.cardBackground)
 
-                Picker("人物与行囊", selection: $activeSection) {
+                Picker("人物与行囊", selection: $store.activeCharacterSection) {
                     ForEach(SubSection.allCases, id: \.rawValue) { sec in
-                        Text(sec.title).tag(sec)
+                        Text(sec.title).tag(sec.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
                 .padding(.bottom, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: activeSection) { _, sec in
-                    switch sec {
+                .onChange(of: store.activeCharacterSection) { _, rawSec in
+                    switch SubSection(rawValue: rawSec) ?? .bag {
                     case .bag, .equipped:
                         store.sendCommand("pack", fromAutomation: true)
                     case .score:
@@ -88,7 +87,7 @@ struct CharacterPackTabView: View {
 
                 Divider()
 
-                switch activeSection {
+                switch SubSection(rawValue: store.activeCharacterSection) ?? .bag {
                 case .bag:
                     PackTabView(store: store, embeddedMode: .bagOnly)
                 case .equipped:
@@ -385,12 +384,9 @@ struct EquippedSlotDetailSheet: View {
 struct MarketTabView: View {
     @Bindable var store: MudGameStore
 
-    @State private var marketMode: Int = 0 // 0 奇珍商城, 1 全服拍卖行
-    @State private var mallSubTab: Int = 0
-
     var body: some View {
         VStack(spacing: 0) {
-            Picker("坊市切换", selection: $marketMode) {
+            Picker("坊市切换", selection: $store.activeMarketMode) {
                 Text("奇珍商城").tag(0)
                 Text("全服拍卖行").tag(1)
             }
@@ -398,7 +394,7 @@ struct MarketTabView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
             .background(WuxiaTheme.cardBackground)
-            .onChange(of: marketMode) { _, mode in
+            .onChange(of: store.activeMarketMode) { _, mode in
                 if mode == 0 {
                     store.sendCommand("shop", fromAutomation: true)
                 } else {
@@ -408,7 +404,7 @@ struct MarketTabView: View {
 
             Divider()
 
-            if marketMode == 0 {
+            if store.activeMarketMode == 0 {
                 mallContentView
             } else {
                 auctionContentView
@@ -436,7 +432,7 @@ struct MarketTabView: View {
             .padding(.horizontal, 16)
             .padding(.vertical, 7)
 
-            Picker("商城分类", selection: $mallSubTab) {
+            Picker("商城分类", selection: $store.activeMallSubTab) {
                 Text("金币坊").tag(0)
                 Text("元宝阁").tag(1)
                 Text("奇珍兑").tag(2)
@@ -445,11 +441,11 @@ struct MarketTabView: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 7)
 
-            let currentList = (mallSubTab < store.mallTabs.count) ? store.mallTabs[mallSubTab] : []
+            let currentList = (store.activeMallSubTab < store.mallTabs.count) ? store.mallTabs[store.activeMallSubTab] : []
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if currentList.isEmpty {
-                        if mallSubTab == 2 {
+                        if store.activeMallSubTab == 2 {
                             VStack(spacing: 8) {
                                 Image(systemName: "sparkles.rectangle.stack")
                                     .font(.title2)
@@ -492,7 +488,7 @@ struct MarketTabView: View {
                                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                                                 .lineLimit(2)
                                         }
-                                        mallPriceLabel(for: entry, tab: mallSubTab)
+                                        mallPriceLabel(for: entry, tab: store.activeMallSubTab)
                                     }
                                     Spacer()
                                     if isSoldOut {

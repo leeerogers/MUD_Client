@@ -171,8 +171,6 @@ private struct GuideArticle: Identifiable {
 
 struct GuideTabView: View {
     @Bindable var store: MudGameStore
-    @State private var selectedCategoryId: String = "all"
-    @State private var searchText: String = ""
     @State private var expandedIds: Set<String> = ["beginner_stats", "realm_ladder"]
 
     private var activeCategories: [DisplayGuideCategory] {
@@ -230,13 +228,13 @@ struct GuideTabView: View {
 
     private var filteredArticles: [GuideArticle] {
         activeArticles.filter { item in
-            let catOK = (selectedCategoryId == "all" || item.effectiveCategoryId == selectedCategoryId)
-            return catOK && item.matches(searchText)
+            let catOK = (store.activeGuideCategory == "all" || item.effectiveCategoryId == store.activeGuideCategory)
+            return catOK && item.matches(store.activeGuideSearch)
         }
     }
 
     private var isSearching: Bool {
-        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !store.activeGuideSearch.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -252,13 +250,13 @@ struct GuideTabView: View {
                             Image(systemName: "doc.text.magnifyingglass")
                                 .font(.system(size: 28))
                                 .foregroundStyle(WuxiaTheme.mutedInk)
-                            Text("未找到与「\(searchText)」相关的攻略条目")
+                            Text("未找到与「\(store.activeGuideSearch)」相关的攻略条目")
                                 .font(WuxiaTheme.subheadlineFont)
                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                             Button {
                                 WuxiaHaptics.lightTap()
-                                searchText = ""
-                                selectedCategoryId = "all"
+                                store.activeGuideSearch = ""
+                                store.activeGuideCategory = "all"
                             } label: {
                                 Text("重置筛选条件")
                                     .font(WuxiaTheme.captionFont.weight(.semibold))
@@ -296,16 +294,16 @@ struct GuideTabView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(WuxiaTheme.mutedInk)
 
-                TextField("搜攻略：悟性 / 任督二脉 / 三花聚顶 / 精炼 / 十兵…", text: $searchText)
+                TextField("搜攻略：悟性 / 任督二脉 / 三花聚顶 / 精炼 / 十兵…", text: $store.activeGuideSearch)
                     .font(WuxiaTheme.captionFont)
                     .foregroundStyle(WuxiaTheme.primaryInk)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
 
-                if !searchText.isEmpty {
+                if !store.activeGuideSearch.isEmpty {
                     Button {
                         WuxiaHaptics.lightTap()
-                        searchText = ""
+                        store.activeGuideSearch = ""
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .font(.system(size: 13))
@@ -359,11 +357,11 @@ struct GuideTabView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(activeCategories) { cat in
-                    let isSelected = selectedCategoryId == cat.id
+                    let isSelected = store.activeGuideCategory == cat.id
                     Button {
                         WuxiaHaptics.lightTap()
                         withAnimation(.easeInOut(duration: 0.15)) {
-                            selectedCategoryId = cat.id
+                            store.activeGuideCategory = cat.id
                             if cat.id != "all", let first = activeArticles.first(where: { $0.effectiveCategoryId == cat.id }) {
                                 expandedIds.insert(first.id)
                             }

@@ -265,10 +265,15 @@ struct RootView: View {
                                 }
                         }
 
+                        let toastIcon = warn.icon.isEmpty ? (useChoiceGrid ? "hammer.fill" : "bell.badge.fill") : warn.icon
+                        let toastTint = warn.tintTag.isEmpty
+                            ? (useChoiceGrid ? WuxiaTheme.bronzeGold : WuxiaTheme.cinnabarRed)
+                            : WuxiaTheme.mudColor(warn.tintTag)
+
                         VStack(alignment: .leading, spacing: 11) {
                             HStack(alignment: .center, spacing: 8) {
-                                Image(systemName: useChoiceGrid ? "hammer.fill" : "bell.badge.fill")
-                                    .foregroundStyle(useChoiceGrid ? WuxiaTheme.bronzeGold : WuxiaTheme.cinnabarRed)
+                                Image(systemName: toastIcon)
+                                    .foregroundStyle(toastTint)
                                 Text(MudRichText.parse(warn.rawContent).attributed)
                                     .font(WuxiaTheme.subheadlineFont.weight(useChoiceGrid ? .semibold : .regular))
                                     .fixedSize(horizontal: false, vertical: true)
@@ -356,7 +361,9 @@ struct RootView: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 16, style: .continuous)
                                 .strokeBorder(
-                                    useChoiceGrid ? WuxiaTheme.bronzeGold.opacity(0.6) : WuxiaTheme.cinnabarRed.opacity(0.45),
+                                    useChoiceGrid
+                                        ? WuxiaTheme.bronzeGold.opacity(0.6)
+                                        : (warn.tintTag.isEmpty ? WuxiaTheme.cinnabarRed.opacity(0.45) : toastTint.opacity(0.55)),
                                     lineWidth: useChoiceGrid ? 1.15 : 1
                                 )
                         )
@@ -433,6 +440,7 @@ struct RootView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     TextField(prompt.placeholder, text: $promptInputDraft)
+                        .keyboardType(prompt.keyboard == "number" ? .numberPad : .default)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.done)
@@ -444,14 +452,16 @@ struct RootView: View {
                         .background(WuxiaTheme.elevatedSlotBackground, in: RoundedRectangle(cornerRadius: 10))
 
                     HStack(spacing: 10) {
-                        WuxiaActionChip("取消", style: .secondary) {
+                        WuxiaActionChip(prompt.cancelLabel, style: .secondary) {
                             store.pendingInputPrompt = nil
                             store.lastSubmittedInputPrompt = nil
                             promptInputDraft = ""
-                            store.sendCommand(prompt.cancelCommand)
+                            if !prompt.cancelCommand.isEmpty {
+                                store.sendCommand(prompt.cancelCommand)
+                            }
                         }
                         Spacer()
-                        WuxiaActionChip("确认提交", systemImage: "checkmark.circle.fill", style: .primary) {
+                        WuxiaActionChip(prompt.submitLabel, systemImage: "checkmark.circle.fill", style: .primary) {
                             submitPendingPrompt(prompt)
                         }
                     }
@@ -473,8 +483,8 @@ struct RootView: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onChange(of: store.pendingInputPrompt?.id) { _, _ in
-            if store.pendingInputPrompt != nil {
-                promptInputDraft = ""
+            if let cur = store.pendingInputPrompt {
+                promptInputDraft = cur.defaultValue
             }
         }
     }
@@ -485,7 +495,14 @@ struct RootView: View {
         store.lastSubmittedInputPrompt = prompt
         store.pendingInputPrompt = nil
         promptInputDraft = ""
-        store.sendCommand(trimmed)
+        if !prompt.cmdTemplate.isEmpty {
+            let finalCmd = prompt.cmdTemplate.contains("$value")
+                ? prompt.cmdTemplate.replacingOccurrences(of: "$value", with: trimmed)
+                : "\(prompt.cmdTemplate) \(trimmed)"
+            store.sendCommand(finalCmd)
+        } else {
+            store.sendCommand(trimmed)
+        }
     }
 }
 
@@ -792,6 +809,11 @@ struct MainTabShellView: View {
     }
 
     private func shouldShowBadge(for tab: MudMainTab) -> Bool {
+        for alias in tab.badgeAliases {
+            if let cnt = store.hudDockBadges[alias], cnt > 0 {
+                return true
+            }
+        }
         switch tab {
         case .tasks:
             return store.hasUnreadEventBadge || store.tasks.contains(where: { $0.state == 2 })
@@ -805,52 +827,6 @@ struct MainTabShellView: View {
     }
 
     private func triggerTabRefresh(for tab: MudMainTab) {
-        switch tab {
-        case .jianghu:
-            break
-        case .characterPack:
-            store.sendCommand("pack", fromAutomation: true)
-            store.sendCommand("score", fromAutomation: true)
-            store.sendCommand("score2", fromAutomation: true)
-            store.sendCommand("score title", fromAutomation: true)
-        case .martial:
-            store.sendCommand("score", fromAutomation: true)
-            store.sendCommand("cha", fromAutomation: true)
-        case .market:
-            store.sendCommand("shop", fromAutomation: true)
-            store.sendCommand("pm list", fromAutomation: true)
-        case .realms:
-            store.sendCommand("jh", fromAutomation: true)
-        case .tasks:
-            store.sendCommand("tasks", fromAutomation: true)
-            store.sendCommand("events", fromAutomation: true)
-        case .mail:
-            store.sendCommand("message", fromAutomation: true)
-            if let sid = store.selectedMailSenderId {
-                store.sendCommand("message \(sid)", fromAutomation: true)
-            }
-        case .social:
-            store.sendCommand("relation", fromAutomation: true)
-            store.sendCommand("team", fromAutomation: true)
-            store.sendCommand("party load", fromAutomation: true)
-        case .rank:
-            store.sendCommand("stats score", fromAutomation: true)
-        case .automation:
-            store.sendCommand("ota", fromAutomation: true)
-        case .cultivation:
-            store.sendCommand("score", fromAutomation: true)
-            switch store.activeCultivationSubTab {
-            case .meridian:
-                store.sendCommand("jingmai", fromAutomation: true)
-            case .zichuang:
-                store.sendCommand("zichuang", fromAutomation: true)
-            case .shibing:
-                let sel = store.shibingState.selectedId
-                store.sendCommand(sel.isEmpty ? "shibing" : "shibing select \(sel)", fromAutomation: true)
-                store.sendCommand("pack", fromAutomation: true)
-            }
-        case .guide:
-            break
-        }
+        store.triggerTabRefresh(for: tab)
     }
 }

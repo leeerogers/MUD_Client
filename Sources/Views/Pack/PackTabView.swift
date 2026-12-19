@@ -10,14 +10,11 @@ struct PackTabView: View {
     @Bindable var store: MudGameStore
     var embeddedMode: EmbeddedMode = .bagOnly
 
-    @State private var bagFilterType: Int = -1
-    @State private var selectedItemForSheet: MudPackItem?
-    @State private var customForgeTarget: MudPackItem?
     @State private var quickDropTarget: (item: MudPackItem, count: Int)?
 
     private var filteredBagItems: [MudPackItem] {
-        if bagFilterType < 0 { return store.packItems }
-        return store.packItems.filter { $0.otype == bagFilterType }
+        if store.activeBagFilterType < 0 { return store.packItems }
+        return store.packItems.filter { $0.otype == store.activeBagFilterType }
     }
 
     var body: some View {
@@ -29,21 +26,21 @@ struct PackTabView: View {
                 warehouseSectionView
             }
         }
-        .sheet(item: $selectedItemForSheet) { item in
+        .sheet(item: $store.selectedPackItemForDetail) { item in
             PackItemDetailSheet(
                 store: store,
                 item: item,
                 onOpenCustomForge: { target in
-                    selectedItemForSheet = nil
+                    store.selectedPackItemForDetail = nil
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        customForgeTarget = target
+                        store.customForgeTargetItem = target
                     }
                 }
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        .sheet(item: $customForgeTarget) { item in
+        .sheet(item: $store.customForgeTargetItem) { item in
             CustomForgeSheet(store: store, item: item)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
@@ -76,8 +73,8 @@ struct PackTabView: View {
                     ForEach(0..<filters.count, id: \.self) { idx in
                         let code = filters[idx].0
                         let label = filters[idx].1
-                        WuxiaActionChip(label, style: bagFilterType == code ? .primary : .secondary) {
-                            bagFilterType = code
+                        WuxiaActionChip(label, style: store.activeBagFilterType == code ? .primary : .secondary) {
+                            store.activeBagFilterType = code
                         }
                     }
                 }
@@ -100,6 +97,26 @@ struct PackTabView: View {
                     }
                     .font(WuxiaTheme.captionFont.weight(.bold))
                     .foregroundStyle(WuxiaTheme.cinnabarRed)
+                }
+
+                ForEach(store.hudPackLinks) { linkBtn in
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        if !linkBtn.cmd.isEmpty {
+                            store.sendCommand(linkBtn.cmd)
+                        }
+                        store.executeSduiButtonEffects(linkBtn)
+                    } label: {
+                        HStack(spacing: 3) {
+                            if !linkBtn.icon.isEmpty {
+                                Image(systemName: linkBtn.icon)
+                            }
+                            Text(linkBtn.label)
+                        }
+                        .font(WuxiaTheme.captionFont.weight(.bold))
+                        .foregroundStyle(linkBtn.style == "gold" ? WuxiaTheme.bronzeGold : WuxiaTheme.qiAzure)
+                    }
+                    .padding(.leading, 8)
                 }
 
                 Spacer()
@@ -132,7 +149,7 @@ struct PackTabView: View {
                                 WuxiaHaptics.lightTap()
                                 store.inspectedPackItem = nil
                                 store.sendCommand("checkobj \(item.id) from item", fromAutomation: true)
-                                selectedItemForSheet = item
+                                store.selectedPackItemForDetail = item
                             } label: {
                                 WuxiaCard(padding: 11) {
                                     HStack(spacing: 10) {
@@ -163,9 +180,21 @@ struct PackTabView: View {
 
                                         Spacer()
 
-                                        if item.isCustom {
+                                        if let customCmd = item.resolvedCustomActionCommand {
+                                            let customChipStyle: WuxiaActionChip.Style = {
+                                                switch item.customActionStyle {
+                                                case "primary": return .primary
+                                                case "gold": return .gold
+                                                case "danger": return .danger
+                                                default: return .secondary
+                                                }
+                                            }()
+                                            WuxiaActionChip(item.primaryUseVerb, style: customChipStyle) {
+                                                store.sendCommand(customCmd)
+                                            }
+                                        } else if item.isCustom {
                                             WuxiaActionChip("锻造", style: .gold) {
-                                                customForgeTarget = item
+                                                store.customForgeTargetItem = item
                                             }
                                         } else if item.canEquip {
                                             WuxiaActionChip("穿戴", style: .primary) {

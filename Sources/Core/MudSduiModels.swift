@@ -62,6 +62,10 @@ public struct MudSduiButton: Identifiable, Sendable, Equatable {
     public var close: Bool
     public var confirm: String
     public var openTab: String
+    public var openSubTab: String
+    public var openSheet: String
+    public var closeTab: String
+    public var copyText: String
 
     public static func parse(from val: MudJSONValue, fallbackIndex: Int) -> MudSduiButton? {
         let label = MudRichText.stripAllTags(val["label"].string ?? val["name"].stringValue)
@@ -77,7 +81,11 @@ public struct MudSduiButton: Identifiable, Sendable, Equatable {
             disabled: val["disabled"].boolValue,
             close: val["close"].boolValue || val["close_on_tap"].boolValue,
             confirm: MudRichText.stripAllTags(val["confirm"].stringValue),
-            openTab: val["open_tab"].stringValue
+            openTab: val["open_tab"].stringValue,
+            openSubTab: val["sub_tab"].string ?? val["open_sub_tab"].stringValue,
+            openSheet: val["open_sheet"].string ?? val["sheet"].stringValue,
+            closeTab: val["close_tab"].stringValue,
+            copyText: val["copy_text"].string ?? val["copy"].stringValue
         )
     }
 }

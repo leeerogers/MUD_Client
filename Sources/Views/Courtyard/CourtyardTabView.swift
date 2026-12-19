@@ -4,10 +4,9 @@ import SwiftUI
 
 struct JhFastTravelTabView: View {
     @Bindable var store: MudGameStore
-    @State private var jhCategory: String = "fb"
 
     private var currentItems: [String] {
-        switch jhCategory {
+        switch store.activeJhCategory {
         case "ar": return store.jhAreas
         default: return store.jhDungeons
         }
@@ -15,7 +14,7 @@ struct JhFastTravelTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("副本分类", selection: $jhCategory) {
+            Picker("副本分类", selection: $store.activeJhCategory) {
                 Text("历练副本").tag("fb")
                 Text("禁地副本").tag("ar")
             }
@@ -28,7 +27,7 @@ struct JhFastTravelTabView: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let detail = store.jhSelectedDetail, detail.category == jhCategory {
+                    if let detail = store.jhSelectedDetail, detail.category == store.activeJhCategory {
                         WuxiaCard(padding: 12) {
                             VStack(alignment: .leading, spacing: 8) {
                                 HStack {
@@ -53,7 +52,7 @@ struct JhFastTravelTabView: View {
                                             .font(.caption2)
                                             .foregroundStyle(WuxiaTheme.secondaryInk)
                                         Spacer()
-                                        if jhCategory == "fb" {
+                                        if store.activeJhCategory == "fb" {
                                             let realDiffIdx = sIdx < detail.statusDiffIndices.count ? detail.statusDiffIndices[sIdx] : sIdx
                                             Button("首通名录") {
                                                 store.sendCommand("cr2 \(detail.index) \(realDiffIdx)")
@@ -67,7 +66,7 @@ struct JhFastTravelTabView: View {
 
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 8) {
-                                        if jhCategory == "fb" && !detail.diffs.isEmpty {
+                                        if store.activeJhCategory == "fb" && !detail.diffs.isEmpty {
                                             let diffLabels = ["普通历练", "困难挑战", "组队模式"]
                                             ForEach(0..<min(3, detail.diffs.count), id: \.self) { dIdx in
                                                 if detail.diffs[dIdx] != 0 {
@@ -79,7 +78,7 @@ struct JhFastTravelTabView: View {
                                             }
                                         } else {
                                             WuxiaActionChip("进入副本", systemImage: "shield.lefthalf.filled", style: .primary) {
-                                                store.sendCommand("jh \(jhCategory) \(detail.index) start")
+                                                store.sendCommand("jh \(store.activeJhCategory) \(detail.index) start")
                                                 store.selectedTab = .jianghu
                                             }
                                         }
@@ -107,9 +106,9 @@ struct JhFastTravelTabView: View {
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
                             ForEach(Array(currentItems.enumerated()), id: \.offset) { idx, name in
                                 let isLockedFb: Bool = {
-                                    if jhCategory == "fb" {
+                                    if store.activeJhCategory == "fb" {
                                         return idx > store.jhUnlockChapter
-                                    } else if jhCategory == "ar" {
+                                    } else if store.activeJhCategory == "ar" {
                                         return (store.jhUnlockAreasBitmask & (1 << idx)) == 0
                                     }
                                     return false
@@ -120,9 +119,9 @@ struct JhFastTravelTabView: View {
                                     style: .secondary
                                 ) {
                                     store.jhSelectedDetail = MudJhDetail(
-                                        category: jhCategory, index: idx, title: name, rawDesc: "正在读取副本情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
+                                        category: store.activeJhCategory, index: idx, title: name, rawDesc: "正在读取副本情报…", rawReward: "", staminaCost: nil, diffs: [], actions: [], statusLines: []
                                     )
-                                    store.sendCommand("jh \(jhCategory) \(idx)")
+                                    store.sendCommand("jh \(store.activeJhCategory) \(idx)")
                                 }
                             }
                         }
@@ -144,11 +143,10 @@ struct JhFastTravelTabView: View {
 
 struct TasksTabView: View {
     @Bindable var store: MudGameStore
-    @State private var mode: Int = 0 // 0 日常主线任务, 1 盛事福利活动
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("历练分类", selection: $mode) {
+            Picker("历练分类", selection: $store.activeTasksMode) {
                     Text("日常与主线 (\(store.tasks.count))").tag(0)
                     Text("盛事福利 (\(store.events.count))").tag(1)
                 }
@@ -156,7 +154,7 @@ struct TasksTabView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: mode) { _, newMode in
+                .onChange(of: store.activeTasksMode) { _, newMode in
                     if newMode == 1 {
                         store.sendCommand("events", fromAutomation: true)
                     } else {
@@ -168,7 +166,7 @@ struct TasksTabView: View {
 
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 9) {
-                        if mode == 0 {
+                        if store.activeTasksMode == 0 {
                             let claimableCount = store.tasks.filter { $0.state == 2 }.count
                             if claimableCount >= 2 {
                                 HStack {
@@ -516,12 +514,11 @@ struct MailTabView: View {
 
 struct SocialTabView: View {
     @Bindable var store: MudGameStore
-    @State private var subTab: Int = 0 // 0 随从家眷, 1 同行队伍, 2 江湖帮派
     @State private var newPartyNameDraft: String = ""
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("社交分页", selection: $subTab) {
+            Picker("社交分页", selection: $store.activeSocialSubTab) {
                     Text("随从家眷").tag(0)
                     Text("同行队伍").tag(1)
                     Text("江湖帮派").tag(2)
@@ -530,7 +527,7 @@ struct SocialTabView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: subTab) { _, idx in
+                .onChange(of: store.activeSocialSubTab) { _, idx in
                     switch idx {
                     case 0: store.sendCommand("relation", fromAutomation: true)
                     case 1: store.sendCommand("team", fromAutomation: true)
@@ -542,7 +539,7 @@ struct SocialTabView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        switch subTab {
+                        switch store.activeSocialSubTab {
                         case 0:
                             followersAndFamilyView
                         case 1:
@@ -766,8 +763,6 @@ struct SocialTabView: View {
 
 struct LeaderboardTabView: View {
     @Bindable var store: MudGameStore
-    @State private var rankType: String = "score"
-    @State private var subFilter: String = ""
 
     private static let sectFilters: [(key: String, label: String)] = [
         ("", "总榜"),
@@ -796,7 +791,7 @@ struct LeaderboardTabView: View {
     ]
 
     private var activeSubFilters: [(key: String, label: String)] {
-        rankType == "weapon" ? Self.weaponSlotFilters : Self.sectFilters
+        store.activeRankType == "weapon" ? Self.weaponSlotFilters : Self.sectFilters
     }
 
     var body: some View {
@@ -814,12 +809,12 @@ struct LeaderboardTabView: View {
                     ForEach(0..<cats.count, id: \.self) { idx in
                         let tKey = cats[idx].0
                         let title = cats[idx].1
-                        WuxiaActionChip(title, style: rankType == tKey ? .primary : .secondary) {
-                            let wasWeapon = rankType == "weapon"
+                        WuxiaActionChip(title, style: store.activeRankType == tKey ? .primary : .secondary) {
+                            let wasWeapon = store.activeRankType == "weapon"
                             let nowWeapon = tKey == "weapon"
-                            rankType = tKey
+                            store.activeRankType = tKey
                             if wasWeapon != nowWeapon {
-                                subFilter = ""
+                                store.activeRankSubFilter = ""
                             }
                             reloadLeaderboard()
                         }
@@ -837,16 +832,16 @@ struct LeaderboardTabView: View {
                     ForEach(0..<activeSubFilters.count, id: \.self) { idx in
                         let f = activeSubFilters[idx]
                         Button {
-                            subFilter = f.key
+                            store.activeRankSubFilter = f.key
                             reloadLeaderboard()
                         } label: {
                             Text(f.label)
-                                .font(.caption2.weight(subFilter == f.key ? .bold : .medium))
-                                .foregroundStyle(subFilter == f.key ? Color.white : WuxiaTheme.secondaryInk)
+                                .font(.caption2.weight(store.activeRankSubFilter == f.key ? .bold : .medium))
+                                .foregroundStyle(store.activeRankSubFilter == f.key ? Color.white : WuxiaTheme.secondaryInk)
                                 .padding(.horizontal, 9)
                                 .padding(.vertical, 4)
                                 .background(
-                                    Capsule().fill(subFilter == f.key ? WuxiaTheme.bronzeGold : WuxiaTheme.elevatedSlotBackground)
+                                    Capsule().fill(store.activeRankSubFilter == f.key ? WuxiaTheme.bronzeGold : WuxiaTheme.elevatedSlotBackground)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -877,7 +872,7 @@ struct LeaderboardTabView: View {
                             store.leaderboardRuleDesc = nil
                         }
                     } else {
-                        store.sendCommand("reward \(rankType) 1 inline", fromAutomation: true)
+                        store.sendCommand("reward \(store.activeRankType) 1 inline", fromAutomation: true)
                     }
                 }
                 .font(.caption.weight(.semibold))
@@ -936,20 +931,20 @@ struct LeaderboardTabView: View {
                                                         store.inspectedLeaderboardDesc = nil
                                                     }
                                                 } else {
-                                                    let cmd = subFilter.isEmpty
-                                                        ? "stats \(rankType) \(row.rank) inline"
-                                                        : "stats \(rankType) \(subFilter) \(row.rank) inline"
+                                                    let cmd = store.activeRankSubFilter.isEmpty
+                                                        ? "stats \(store.activeRankType) \(row.rank) inline"
+                                                        : "stats \(store.activeRankType) \(store.activeRankSubFilter) \(row.rank) inline"
                                                     store.sendCommand(cmd, fromAutomation: true)
                                                 }
                                             }
 
-                                            if rankType == "top" {
+                                            if store.activeRankType == "top" {
                                                 let canChallenge = store.leaderboardMyTopRank == 0 || row.rank < store.leaderboardMyTopRank
                                                 if canChallenge {
                                                     WuxiaActionChip("擂台挑战", style: .primary) {
-                                                        let cmd = subFilter.isEmpty
+                                                        let cmd = store.activeRankSubFilter.isEmpty
                                                             ? "biwu \(row.rank)"
-                                                            : "biwu \(subFilter) \(row.rank)"
+                                                            : "biwu \(store.activeRankSubFilter) \(row.rank)"
                                                         store.sendCommand(cmd)
                                                         store.selectedTab = .jianghu
                                                     }
@@ -992,7 +987,7 @@ struct LeaderboardTabView: View {
     }
 
     private func reloadLeaderboard() {
-        let cmd = subFilter.isEmpty ? "stats \(rankType)" : "stats \(rankType) \(subFilter)"
+        let cmd = store.activeRankSubFilter.isEmpty ? "stats \(store.activeRankType)" : "stats \(store.activeRankType) \(store.activeRankSubFilter)"
         store.sendCommand(cmd)
     }
 }
@@ -1001,7 +996,6 @@ struct LeaderboardTabView: View {
 
 struct AutomationTabView: View {
     @Bindable var store: MudGameStore
-    @State private var subTab: Int = 0 // 0 挂机与账号, 1 触发器与宏, 2 JS脚本工坊
 
     @State private var newTriggerName: String = ""
     @State private var newTriggerPattern: String = ""
@@ -1010,7 +1004,7 @@ struct AutomationTabView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("设置分页", selection: $subTab) {
+            Picker("设置分页", selection: $store.activeAutomationSubTab) {
                     Text("挂机与账号").tag(0)
                     Text("触发器与宏").tag(1)
                     Text("JS脚本").tag(2)
@@ -1024,7 +1018,7 @@ struct AutomationTabView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        switch subTab {
+                        switch store.activeAutomationSubTab {
                         case 0:
                             otaVersionAndUpdateCard
                             settingsAndAccountCard

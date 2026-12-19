@@ -640,32 +640,9 @@ struct SduiModalBodyContent: View {
         if !btn.cmd.isEmpty {
             store.sendCommand(btn.cmd)
         }
-        if !btn.openTab.isEmpty, let targetTab = resolveMainTab(btn.openTab) {
-            store.selectedTab = targetTab
-        }
+        store.executeSduiButtonEffects(btn)
         if btn.close {
             store.dismissActiveSduiModal(skipCloseCmd: true)
-        }
-    }
-
-    private func resolveMainTab(_ key: String) -> MudMainTab? {
-        if let intVal = Int(key), let t = MudMainTab(rawValue: intVal) {
-            return t
-        }
-        switch key {
-        case "jianghu": return .jianghu
-        case "characterPack", "pack", "character": return .characterPack
-        case "martial", "skills": return .martial
-        case "market", "shop": return .market
-        case "realms", "fb": return .realms
-        case "tasks": return .tasks
-        case "mail": return .mail
-        case "social": return .social
-        case "rank": return .rank
-        case "automation", "settings": return .automation
-        case "cultivation": return .cultivation
-        case "guide", "help": return .guide
-        default: return nil
         }
     }
 

@@ -158,28 +158,61 @@ public struct MudWarnToast: Identifiable, Equatable, Sendable {
     public let commands: [MudCommandButton]
     public let kind: String
     public let title: String
+    public let icon: String
+    public let tintTag: String
     public let createdAt = Date()
 
     public init(
         rawContent: String,
         commands: [MudCommandButton],
         kind: String = "",
-        title: String = ""
+        title: String = "",
+        icon: String = "",
+        tintTag: String = ""
     ) {
         self.rawContent = rawContent
         self.commands = commands
         self.kind = kind
         self.title = title
+        self.icon = icon
+        self.tintTag = tintTag
     }
 }
 
-/// 服务端 `wait_input` 交互输入弹窗模型（洗髓丹 / 先天属性分配 / 改名符 / 追杀令 / 铁匠锻造 / 神兵题名）
+/// 服务端 `wait_input` 及通用 `ui_prompt` 交互输入弹窗模型
 public struct MudPendingInputPrompt: Identifiable, Equatable, Sendable {
     public let id = UUID()
     public let title: String
     public let promptText: String
     public let placeholder: String
     public let cancelCommand: String
+    public let defaultValue: String
+    public let submitLabel: String
+    public let cancelLabel: String
+    public let cmdTemplate: String
+    public let keyboard: String
+
+    public init(
+        title: String,
+        promptText: String,
+        placeholder: String,
+        cancelCommand: String,
+        defaultValue: String = "",
+        submitLabel: String = "确认提交",
+        cancelLabel: String = "取消",
+        cmdTemplate: String = "",
+        keyboard: String = "text"
+    ) {
+        self.title = title
+        self.promptText = promptText
+        self.placeholder = placeholder
+        self.cancelCommand = cancelCommand
+        self.defaultValue = defaultValue
+        self.submitLabel = submitLabel
+        self.cancelLabel = cancelLabel
+        self.cmdTemplate = cmdTemplate
+        self.keyboard = keyboard
+    }
 }
 
 // MARK: - 日志流与聊天频道
@@ -370,6 +403,10 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
     public var isCustom: Bool
     /// `item[14]` 服务端可选自定义主操作动词（如未开光铜人下发 `"开光"`）
     public var useLabel: String? = nil
+    /// `item[15]` 服务端可选自定义快捷指令模板（支持 `$id` 占位符，如 `"identify $id"`，无需客户端发版即可为任意道具挂载专属右侧按钮）
+    public var customActionCmd: String? = nil
+    /// `item[16]` 服务端可选按钮样式（`"primary"` / `"gold"` / `"secondary"` / `"danger"`）
+    public var customActionStyle: String? = nil
 
     /// 是否为未开光周天铜人（无名小铜人 / 无名大铜人）
     public var isUnconsecratedTongren: Bool {
@@ -382,6 +419,15 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
             return custom
         }
         return isUnconsecratedTongren ? "开光" : "使用"
+    }
+
+    /// 服务端下发自定义快捷动作时解析后的最终指令
+    public var resolvedCustomActionCommand: String? {
+        guard let tpl = customActionCmd, !tpl.isEmpty else { return nil }
+        if tpl.contains("$id") {
+            return tpl.replacingOccurrences(of: "$id", with: id)
+        }
+        return tpl
     }
 
     public static func fromTuple(_ arr: [MudJSONValue]) -> MudPackItem? {
@@ -402,6 +448,8 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
         let otype = arr.count > 12 ? arr[12].intValue : (canEq ? 4 : (canStudy ? 1 : 0))
         let isCustom = arr.count > 13 ? arr[13].boolValue : false
         let rawUseLabel = arr.count > 14 ? (arr[14].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let rawActionCmd = arr.count > 15 ? (arr[15].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let rawActionStyle = arr.count > 16 ? (arr[16].string ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
 
         return MudPackItem(
             id: itemId,
@@ -419,7 +467,9 @@ public struct MudPackItem: Identifiable, Equatable, Sendable {
             isLocked: isLock,
             otype: otype,
             isCustom: isCustom,
-            useLabel: rawUseLabel.isEmpty ? nil : rawUseLabel
+            useLabel: rawUseLabel.isEmpty ? nil : rawUseLabel,
+            customActionCmd: rawActionCmd.isEmpty ? nil : rawActionCmd,
+            customActionStyle: rawActionStyle.isEmpty ? nil : rawActionStyle
         )
     }
 }

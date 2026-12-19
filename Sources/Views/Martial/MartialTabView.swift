@@ -18,7 +18,6 @@ struct MartialTabView: View {
         }
     }
 
-    @State private var activeSubTab: SubTab = .enableSlots
     @State private var skillPendingAbandon: MudSkillEntry?
 
     private static let baseSlotLabels: [(id: String, name: String)] = [
@@ -58,17 +57,17 @@ struct MartialTabView: View {
                 .padding(.bottom, 3)
                 .background(WuxiaTheme.cardBackground)
 
-                Picker("武学分区", selection: $activeSubTab) {
+                Picker("武学分区", selection: $store.activeMartialSubTab) {
                     ForEach(SubTab.allCases, id: \.rawValue) { t in
-                        Text(t.title).tag(t)
+                        Text(t.title).tag(t.rawValue)
                     }
                 }
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
                 .background(WuxiaTheme.cardBackground)
-                .onChange(of: activeSubTab) { _, tab in
-                    switch tab {
+                .onChange(of: store.activeMartialSubTab) { _, rawTab in
+                    switch SubTab(rawValue: rawTab) ?? .enableSlots {
                     case .enableSlots, .allSkills:
                         store.sendCommand("cha", fromAutomation: true)
                     case .bookshelf:
@@ -78,7 +77,7 @@ struct MartialTabView: View {
 
                 Divider()
 
-                switch activeSubTab {
+                switch SubTab(rawValue: store.activeMartialSubTab) ?? .enableSlots {
                 case .enableSlots:
                     enableSlotsView
                 case .allSkills:
