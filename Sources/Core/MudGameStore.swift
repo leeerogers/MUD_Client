@@ -2305,6 +2305,12 @@ public final class MudGameStore {
     }
 
     private func handleMeridianDialog(_ data: MudJSONValue) {
+        if data["close"].boolValue {
+            if selectedTab == .cultivation {
+                selectedTab = .jianghu
+            }
+            return
+        }
         var next = MudMeridianState()
         next.hasLoaded = true
         next.tier1Done = data["tier1Done"].intValue
