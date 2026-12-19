@@ -22,7 +22,6 @@ struct CharacterPackTabView: View {
     }
 
     @State private var showFollowerScore: Bool = false
-    @State private var inspectedEqSlot: MudEquippedSlotItem?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -99,11 +98,6 @@ struct CharacterPackTabView: View {
                 }
             }
             .background(WuxiaTheme.canvasBackground)
-            .sheet(item: $inspectedEqSlot) { eq in
-                EquippedSlotDetailSheet(store: store, equipped: eq)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
     }
 
     private var equippedPaperdollView: some View {
@@ -142,7 +136,7 @@ struct CharacterPackTabView: View {
                                     Button {
                                         store.inspectedPackItem = nil
                                         store.sendCommand("checkobj \(eq.id) from eq", fromAutomation: true)
-                                        inspectedEqSlot = eq
+                                        store.selectedEquippedSlotForDetail = eq
                                     } label: {
                                         Text(MudRichText.parse(eq.rawName).attributed)
                                             .font(WuxiaTheme.subheadlineFont)
@@ -155,7 +149,7 @@ struct CharacterPackTabView: View {
                                         WuxiaActionChip("端详", style: .gold) {
                                             store.inspectedPackItem = nil
                                             store.sendCommand("checkobj \(eq.id) from eq", fromAutomation: true)
-                                            inspectedEqSlot = eq
+                                            store.selectedEquippedSlotForDetail = eq
                                         }
                                         WuxiaActionChip("卸下", style: .secondary) {
                                             store.sendCommand("uneq \(eq.id)")
@@ -317,65 +311,54 @@ struct CharacterPackTabView: View {
 struct EquippedSlotDetailSheet: View {
     @Bindable var store: MudGameStore
     let equipped: MudEquippedSlotItem
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    WuxiaCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                GradeTagBadge(grade: equipped.grade)
-                                Text(MudRichText.parse(equipped.rawName).attributed)
-                                    .font(WuxiaTheme.titleSerifFont)
-                            }
-                            if let detail = store.inspectedPackItem, detail.id == equipped.id {
-                                Divider()
-                                Text(MudRichText.parse(detail.rawDesc).attributed)
-                                    .font(WuxiaTheme.logBodyFont)
-                                    .lineSpacing(2)
-                            } else {
-                                ProgressView("正在读取穿戴神兵属性…")
-                                    .font(WuxiaTheme.captionFont)
-                            }
-                        }
+        VStack(alignment: .leading, spacing: 14) {
+            WuxiaCard {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        GradeTagBadge(grade: equipped.grade)
+                        Text(MudRichText.parse(equipped.rawName).attributed)
+                            .font(WuxiaTheme.titleSerifFont)
                     }
-
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                        WuxiaActionChip("卸回背包", style: .primary) {
-                            store.sendCommand("uneq \(equipped.id)")
-                            dismiss()
-                        }
-                        WuxiaActionChip(equipped.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
-                            store.sendCommand("lockobj \(equipped.id)")
-                            dismiss()
-                        }
-                        if equipped.canUse {
-                            WuxiaActionChip("施展主动效果", style: .gold) {
-                                store.sendCommand("use \(equipped.id)")
-                                dismiss()
-                            }
-                        }
-                        if equipped.slotIndex == MudEquipSlot.weapon.rawValue || equipped.canUse {
-                            WuxiaActionChip("设为快捷动作", style: .gold) {
-                                store.sendCommand("shortcut \(equipped.id)")
-                                dismiss()
-                            }
-                        }
+                    if let detail = store.inspectedPackItem, detail.id == equipped.id {
+                        Divider()
+                        Text(MudRichText.parse(detail.rawDesc).attributed)
+                            .font(WuxiaTheme.logBodyFont)
+                            .lineSpacing(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } else {
+                        ProgressView("正在读取穿戴神兵属性…")
+                            .font(WuxiaTheme.captionFont)
                     }
                 }
-                .padding(16)
             }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("已穿戴装备")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                WuxiaActionChip("卸回背包", style: .primary) {
+                    store.sendCommand("uneq \(equipped.id)")
+                    onClose()
+                }
+                WuxiaActionChip(equipped.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
+                    store.sendCommand("lockobj \(equipped.id)")
+                    onClose()
+                }
+                if equipped.canUse {
+                    WuxiaActionChip("施展主动效果", style: .gold) {
+                        store.sendCommand("use \(equipped.id)")
+                        onClose()
+                    }
+                }
+                if equipped.slotIndex == MudEquipSlot.weapon.rawValue || equipped.canUse {
+                    WuxiaActionChip("设为快捷动作", style: .gold) {
+                        store.sendCommand("shortcut \(equipped.id)")
+                        onClose()
+                    }
                 }
             }
         }
+        .padding(14)
     }
 }
 

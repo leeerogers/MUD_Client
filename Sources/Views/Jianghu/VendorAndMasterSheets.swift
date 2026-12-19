@@ -205,13 +205,14 @@ struct VendorShopSheet: View {
     }
 }
 
-/// 师父授业 / 随从武学指点就地弹出抽屉（点击师父「查看技能/请教」或随从「查看技能」时直接在当前界面弹出）
+/// 师父授业 / 随从武学指点 / 人物武学察看居中弹窗内容体
 struct MasterTeachingSheet: View {
     @Bindable var store: MudGameStore
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
 
     @State private var followerSubTab: Int = 0 // 0 随从武功, 1 书架研读
     @State private var followerSkillPendingAbandon: MudSkillEntry?
+    @State private var showAllInspectedSkills: Bool = false
 
     private static let baseSlotNameMap: [String: String] = [
         "force": "基本内功",
@@ -239,88 +240,258 @@ struct MasterTeachingSheet: View {
     }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                if isFollowerMode {
-                    Picker("随从武学", selection: $followerSubTab) {
-                        Text("随从武功 (\(store.masterSkills.count))").tag(0)
-                        Text("书架秘籍 (\(store.bookshelfItems.count))").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(WuxiaTheme.cardBackground)
-                    .onChange(of: followerSubTab) { _, idx in
-                        if idx == 1 {
-                            store.sendCommand("sbook", fromAutomation: true)
-                        } else if let fid = store.activeFollowerSkillOwnerId {
-                            store.sendCommand("cha \(fid)", fromAutomation: true)
-                        }
-                    }
-                    Divider()
+        VStack(spacing: 0) {
+            if isFollowerMode {
+                Picker("随从武学", selection: $followerSubTab) {
+                    Text("随从武功 (\(store.masterSkills.count))").tag(0)
+                    Text("书架秘籍 (\(store.bookshelfItems.count))").tag(1)
                 }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(WuxiaTheme.cardBackground)
+                .onChange(of: followerSubTab) { _, idx in
+                    if idx == 1 {
+                        store.sendCommand("sbook", fromAutomation: true)
+                    } else if let fid = store.activeFollowerSkillOwnerId {
+                        store.sendCommand("cha \(fid)", fromAutomation: true)
+                    }
+                }
+                Divider()
+            }
 
-                if isFollowerMode && followerSubTab == 1 {
-                    followerBookshelfView
-                } else {
-                    skillsListView
-                }
+            if isInspectMode {
+                inspectCompactView
+            } else if isFollowerMode && followerSubTab == 1 {
+                followerBookshelfView
+            } else {
+                skillsListView
             }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle(store.masterOrFollowerTitle.isEmpty ? "师承授业" : store.masterOrFollowerTitle)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if isInspectMode, let nid = store.activeInspectNpcId, !nid.isEmpty {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("返回人物") {
-                            dismiss()
-                            store.sendCommand("select \(nid)")
-                        }
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
-                }
+        }
+        .background(WuxiaTheme.canvasBackground)
+        .onAppear {
+            store.inspectedSkillDesc = nil
+            showAllInspectedSkills = false
+            if !isInspectMode {
+                store.sendCommand("score", fromAutomation: true)
             }
-            .onAppear {
-                store.inspectedSkillDesc = nil
-                if !isInspectMode {
-                    store.sendCommand("score", fromAutomation: true)
-                }
-                if isFollowerMode {
-                    store.sendCommand("sbook", fromAutomation: true)
-                }
+            if isFollowerMode {
+                store.sendCommand("sbook", fromAutomation: true)
             }
-            .onDisappear {
-                store.inspectedSkillDesc = nil
-            }
-            .confirmationDialog(
-                "处置随从武学「\(followerSkillPendingAbandon?.plainName ?? "")」",
-                isPresented: Binding(
-                    get: { followerSkillPendingAbandon != nil },
-                    set: { if !$0 { followerSkillPendingAbandon = nil } }
-                ),
-                titleVisibility: .visible
-            ) {
-                if let sk = followerSkillPendingAbandon, let fid = store.activeFollowerSkillOwnerId {
-                    if sk.level > 100 {
-                        Button("重置到 100 级（保留武功并返还潜能）") {
-                            store.sendCommand("dc \(fid) fangqi \(sk.id) 100")
-                            store.sendCommand("cha \(fid)", fromAutomation: true)
-                            followerSkillPendingAbandon = nil
-                        }
-                    }
-                    Button("彻底遗忘（清空至 0 级）", role: .destructive) {
-                        store.sendCommand("dc \(fid) fangqi \(sk.id) ok")
+        }
+        .onDisappear {
+            store.inspectedSkillDesc = nil
+        }
+        .confirmationDialog(
+            "处置随从武学「\(followerSkillPendingAbandon?.plainName ?? "")」",
+            isPresented: Binding(
+                get: { followerSkillPendingAbandon != nil },
+                set: { if !$0 { followerSkillPendingAbandon = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let sk = followerSkillPendingAbandon, let fid = store.activeFollowerSkillOwnerId {
+                if sk.level > 100 {
+                    Button("重置到 100 级（保留武功并返还潜能）") {
+                        store.sendCommand("dc \(fid) fangqi \(sk.id) 100")
                         store.sendCommand("cha \(fid)", fromAutomation: true)
                         followerSkillPendingAbandon = nil
                     }
                 }
-                Button("取消", role: .cancel) {
+                Button("彻底遗忘（清空至 0 级）", role: .destructive) {
+                    store.sendCommand("dc \(fid) fangqi \(sk.id) ok")
+                    store.sendCommand("cha \(fid)", fromAutomation: true)
                     followerSkillPendingAbandon = nil
                 }
             }
+            Button("取消", role: .cancel) {
+                followerSkillPendingAbandon = nil
+            }
         }
+    }
+
+    private var inspectCompactView: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if store.masterSkills.isEmpty {
+                WuxiaCard(padding: 18) {
+                    VStack(spacing: 8) {
+                        Image(systemName: "person.crop.circle.badge.questionmark")
+                            .font(.title2)
+                            .foregroundStyle(WuxiaTheme.mutedInk)
+                        Text("此人不通武艺，并未修习任何武功。")
+                            .font(WuxiaTheme.subheadlineFont)
+                            .foregroundStyle(WuxiaTheme.secondaryInk)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            } else {
+                WuxiaCard(padding: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "sparkles")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                            Text("当前激发配置")
+                                .font(WuxiaTheme.captionFont.weight(.bold))
+                                .foregroundStyle(WuxiaTheme.bronzeGold)
+                            Spacer()
+                            Text("点按武功可查看绝招详情")
+                                .font(.caption2)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                        }
+
+                        if store.masterInspectEnables.isEmpty {
+                            Text("暂未激发特殊武学")
+                                .font(WuxiaTheme.captionFont)
+                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                        } else {
+                            ForEach(store.masterInspectEnables) { en in
+                                let isEnExpanded = store.inspectedSkillDesc?.id == en.id
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Button {
+                                        WuxiaHaptics.lightTap()
+                                        if isEnExpanded {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                store.inspectedSkillDesc = nil
+                                            }
+                                        } else if let oid = skillOwnerId, !oid.isEmpty {
+                                            store.sendCommand("checkskill \(en.id) \(oid)", fromAutomation: true)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            Text(en.slots)
+                                                .font(.system(size: 10.5, weight: .bold))
+                                                .foregroundStyle(en.isPrimary ? .white : WuxiaTheme.bronzeGold)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(
+                                                    (en.isPrimary ? WuxiaTheme.cinnabarRed : WuxiaTheme.bronzeGold.opacity(0.16)),
+                                                    in: RoundedRectangle(cornerRadius: 5)
+                                                )
+                                            Text(MudRichText.parse(en.rawName).attributed)
+                                                .font(WuxiaTheme.subheadlineFont.weight(.semibold))
+                                            Spacer(minLength: 4)
+                                            Text("Lv.\(en.level)")
+                                                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                                                .foregroundStyle(WuxiaTheme.primaryInk)
+                                            if !en.rawEval.isEmpty {
+                                                Text(MudRichText.parse(en.rawEval).attributed)
+                                                    .font(.caption2)
+                                            }
+                                            Image(systemName: isEnExpanded ? "chevron.up" : "info.circle")
+                                                .font(.caption2.weight(.semibold))
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        }
+                                        .padding(.vertical, 4)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if isEnExpanded, let info = store.inspectedSkillDesc {
+                                        Text(MudRichText.parse(info.rawDesc).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
+                                            .lineSpacing(2)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(10)
+                                            .background(
+                                                WuxiaTheme.elevatedSlotBackground.opacity(0.8),
+                                                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                            )
+                                    }
+                                }
+                            }
+                        }
+
+                        if !store.masterInspectFallbackNote.isEmpty {
+                            Text(store.masterInspectFallbackNote)
+                                .font(.caption2)
+                                .foregroundStyle(WuxiaTheme.mutedInk)
+                        }
+
+                        if !store.masterInspectEnables.isEmpty && !store.masterSkills.isEmpty {
+                            Divider()
+                            Button {
+                                WuxiaHaptics.lightTap()
+                                withAnimation(.easeInOut(duration: 0.16)) {
+                                    showAllInspectedSkills.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(showAllInspectedSkills ? "收起全部武功明细" : "查看全部修习武功（共 \(store.masterSkills.count) 门）")
+                                        .font(WuxiaTheme.captionFont.weight(.semibold))
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                    Spacer()
+                                    Image(systemName: showAllInspectedSkills ? "chevron.up" : "chevron.down")
+                                        .font(.caption2.weight(.bold))
+                                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                                }
+                                .padding(.top, 2)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                if showAllInspectedSkills || store.masterInspectEnables.isEmpty {
+                    WuxiaCard(padding: 10) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(store.masterSkills) { msk in
+                                let isExpanded = store.inspectedSkillDesc?.id == msk.id
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Button {
+                                        WuxiaHaptics.lightTap()
+                                        if isExpanded {
+                                            withAnimation(.easeInOut(duration: 0.16)) {
+                                                store.inspectedSkillDesc = nil
+                                            }
+                                        } else if let oid = skillOwnerId, !oid.isEmpty {
+                                            store.sendCommand("checkskill \(msk.id) \(oid)", fromAutomation: true)
+                                        }
+                                    } label: {
+                                        HStack(spacing: 6) {
+                                            GradeTagBadge(grade: msk.grade)
+                                            Text(MudRichText.parse(msk.rawName).attributed)
+                                                .font(WuxiaTheme.captionFont.weight(.semibold))
+                                            if let slots = msk.enabledSlotsLabel, !slots.isEmpty {
+                                                Text("[\(slots)]")
+                                                    .font(.caption2.weight(.semibold))
+                                                    .foregroundStyle(WuxiaTheme.jadeGreen)
+                                            }
+                                            Spacer(minLength: 4)
+                                            Text("Lv.\(msk.level)")
+                                                .font(.system(.caption, design: .monospaced, weight: .semibold))
+                                                .foregroundStyle(WuxiaTheme.primaryInk)
+                                            Image(systemName: isExpanded ? "chevron.up" : "info.circle")
+                                                .font(.caption2)
+                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                        }
+                                        .padding(.vertical, 3)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if isExpanded, let info = store.inspectedSkillDesc {
+                                        Text(MudRichText.parse(info.rawDesc).attributed)
+                                            .font(WuxiaTheme.logBodyFont)
+                                            .lineSpacing(2)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(9)
+                                            .background(
+                                                WuxiaTheme.elevatedSlotBackground.opacity(0.8),
+                                                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(14)
     }
 
     private var skillsListView: some View {
@@ -464,7 +635,7 @@ struct MasterTeachingSheet: View {
                                     if let mid = store.activeMasterId {
                                         WuxiaActionChip("请教", style: .primary) {
                                             store.sendCommand("xue \(msk.id) from \(mid)")
-                                            dismiss()
+                                            onClose()
                                         }
                                     } else if let fid = store.activeFollowerSkillOwnerId {
                                         if !msk.canEnables.isEmpty {
@@ -496,7 +667,7 @@ struct MasterTeachingSheet: View {
 
                                         WuxiaActionChip("练习", style: .gold) {
                                             store.sendCommand("dc \(fid) lianxi \(msk.id)")
-                                            dismiss()
+                                            onClose()
                                         }
 
                                         if msk.grade >= 1 {
@@ -578,7 +749,7 @@ struct MasterTeachingSheet: View {
                                         }
                                         WuxiaActionChip("令其研读", style: .primary) {
                                             store.sendCommand("dc \(fid) study \(book.index)")
-                                            dismiss()
+                                            onClose()
                                         }
                                     }
 

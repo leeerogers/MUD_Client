@@ -71,11 +71,6 @@ struct JianghuTabView: View {
             bottomThumbCombatDock
         }
         .background(WuxiaTheme.canvasBackground)
-        .sheet(item: $store.activeEntitySheet) { detail in
-            EntityInteractionSheet(store: store, detail: detail)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
         .sheet(isPresented: $store.isShowingCompassSheet) {
             CompassAndMapSheet(store: store, selectedMode: store.compassInitialSegment)
                 .presentationDetents([.medium, .large])

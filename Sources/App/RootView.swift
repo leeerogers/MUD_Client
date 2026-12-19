@@ -544,7 +544,89 @@ struct MainTabShellView: View {
                         .transition(.scale(scale: 0.95).combined(with: .opacity))
                     }
 
-                    // 3. 服务端驱动协议化大卡片面板 (`mode == .card`，与内置悬浮小窗保持完全一致的坐标与尺寸)
+                    // 3. 房间人物 / 逃犯 / 地面器物察看居中弹窗（替代底部上下滑动抽屉）
+                    if let entityDetail = store.activeEntitySheet {
+                        Color.black.opacity(0.42)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                closeEntityPopup()
+                            }
+                            .transition(.opacity)
+
+                        entityInspectPopupCard(
+                            detail: entityDetail,
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
+                            )
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
+
+                    // 4. 点击「查看」人物武学激发 / 师父授业 / 随从武学居中弹窗（替代底部上下滑动抽屉）
+                    if store.isShowingMasterSheet {
+                        Color.black.opacity(0.42)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                closeMasterPopup()
+                            }
+                            .transition(.opacity)
+
+                        masterPopupCard(
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
+                            )
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
+
+                    // 5. 背包器物端详 / 已穿戴装备察看居中弹窗（叠加于人物面板之上，替代底部滑动抽屉）
+                    if let packItem = store.selectedPackItemForDetail {
+                        Color.black.opacity(0.42)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                closePackItemPopup()
+                            }
+                            .transition(.opacity)
+
+                        packItemPopupCard(
+                            item: packItem,
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
+                            )
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
+
+                    if let eqItem = store.selectedEquippedSlotForDetail {
+                        Color.black.opacity(0.42)
+                            .ignoresSafeArea()
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                closeEquippedItemPopup()
+                            }
+                            .transition(.opacity)
+
+                        equippedItemPopupCard(
+                            equipped: eqItem,
+                            availableSize: CGSize(
+                                width: contentGeo.size.width,
+                                height: max(360, contentGeo.size.height - topSafeInset)
+                            )
+                        )
+                        .padding(.top, topSafeInset * 0.5)
+                        .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    }
+
+                    // 6. 服务端驱动协议化大卡片面板 (`mode == .card`，与内置悬浮小窗保持完全一致的坐标与尺寸)
                     if let sdui = store.activeSduiModal, sdui.mode == .card {
                         Color.black.opacity(0.36)
                             .ignoresSafeArea()
@@ -568,6 +650,10 @@ struct MainTabShellView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .animation(.easeOut(duration: 0.18), value: store.selectedTab)
+                .animation(.easeOut(duration: 0.18), value: store.activeEntitySheet?.id)
+                .animation(.easeOut(duration: 0.18), value: store.isShowingMasterSheet)
+                .animation(.easeOut(duration: 0.18), value: store.selectedPackItemForDetail?.id)
+                .animation(.easeOut(duration: 0.18), value: store.selectedEquippedSlotForDetail?.id)
                 .animation(.easeOut(duration: 0.18), value: store.activeSduiModal?.id)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -576,14 +662,9 @@ struct MainTabShellView: View {
         }
         .ignoresSafeArea(.container, edges: [.top, .bottom])
         .ignoresSafeArea(.keyboard, edges: .bottom)
-        // NPC 商铺与师父授业在当前所处页面直接弹出半高抽屉
+        // NPC 商铺与交易抽屉
         .sheet(isPresented: $store.isShowingVendorSheet) {
             VendorShopSheet(store: store)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $store.isShowingMasterSheet) {
-            MasterTeachingSheet(store: store)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -594,6 +675,11 @@ struct MainTabShellView: View {
         }
         .sheet(isPresented: $store.isShowingFollowerPackSheet) {
             FollowerPackSheet(store: store)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $store.customForgeTargetItem) { item in
+            CustomForgeSheet(store: store, item: item)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
         }
@@ -618,6 +704,202 @@ struct MainTabShellView: View {
     private func closeFloatingPanel() {
         WuxiaHaptics.lightTap()
         store.selectedTab = .jianghu
+    }
+
+    private func closeEntityPopup() {
+        WuxiaHaptics.lightTap()
+        store.activeEntitySheet = nil
+        store.inspectedEntityEquipDesc = nil
+    }
+
+    private func closeMasterPopup() {
+        WuxiaHaptics.lightTap()
+        store.isShowingMasterSheet = false
+        store.inspectedSkillDesc = nil
+    }
+
+    private func closePackItemPopup() {
+        WuxiaHaptics.lightTap()
+        store.selectedPackItemForDetail = nil
+    }
+
+    private func closeEquippedItemPopup() {
+        WuxiaHaptics.lightTap()
+        store.selectedEquippedSlotForDetail = nil
+    }
+
+    private func adaptiveCenteredPopupCard<BodyContent: View, TrailingChip: View>(
+        icon: String,
+        title: String,
+        availableSize: CGSize,
+        fixedFullCardHeight: Bool = false,
+        onClose: @escaping () -> Void,
+        @ViewBuilder trailingChip: () -> TrailingChip,
+        @ViewBuilder content: () -> BodyContent
+    ) -> some View {
+        let cardWidth = max(280, availableSize.width - 28)
+        let cardHeight = min(
+            max(340, availableSize.height * 0.68),
+            max(340, availableSize.height - 56)
+        )
+        let maxBodyHeight = max(220, cardHeight - 49)
+
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(WuxiaTheme.cinnabarRed)
+
+                Text(title)
+                    .font(WuxiaTheme.sectionSerifFont)
+                    .foregroundStyle(WuxiaTheme.primaryInk)
+                    .lineLimit(1)
+
+                Spacer(minLength: 4)
+
+                trailingChip()
+
+                Button {
+                    onClose()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(WuxiaTheme.primaryInk)
+                        .frame(width: 34, height: 34)
+                        .background(WuxiaTheme.elevatedSlotBackground, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("关闭弹窗")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background(WuxiaTheme.cardBackground)
+
+            Divider()
+
+            if fixedFullCardHeight {
+                content()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ViewThatFits(in: .vertical) {
+                    content()
+                    ScrollView {
+                        content()
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .frame(maxHeight: maxBodyHeight)
+            }
+        }
+        .frame(width: cardWidth)
+        .frame(height: fixedFullCardHeight ? cardHeight : nil)
+        .background(WuxiaTheme.canvasBackground)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(WuxiaTheme.bronzeGold.opacity(0.6), lineWidth: 1.05)
+        )
+        .shadow(color: .black.opacity(0.42), radius: 22, y: 8)
+    }
+
+    private func entityInspectPopupCard(detail: MudEntityDetail, availableSize: CGSize) -> some View {
+        let live = store.roomEntities.first(where: { $0.id == detail.id })
+        let isObject = detail.id.isEmpty || live?.isGroundObject == true
+        return adaptiveCenteredPopupCard(
+            icon: isObject ? "shippingbox.fill" : "person.text.rectangle.fill",
+            title: isObject ? "器物与场景察看" : "人物察看",
+            availableSize: availableSize,
+            onClose: { closeEntityPopup() },
+            trailingChip: { EmptyView() },
+            content: {
+                EntityInteractionSheet(
+                    store: store,
+                    detail: detail,
+                    onClose: { closeEntityPopup() }
+                )
+            }
+        )
+    }
+
+    private func masterPopupCard(availableSize: CGSize) -> some View {
+        let isInspectMode = (store.activeInspectNpcId != nil && store.activeMasterId == nil && store.activeFollowerSkillOwnerId == nil)
+        let title = store.masterOrFollowerTitle.isEmpty ? (isInspectMode ? "武学察看" : "师承授业") : store.masterOrFollowerTitle
+        return adaptiveCenteredPopupCard(
+            icon: isInspectMode ? "sparkles" : "figure.martial.arts",
+            title: title,
+            availableSize: availableSize,
+            fixedFullCardHeight: !isInspectMode,
+            onClose: { closeMasterPopup() },
+            trailingChip: {
+                if isInspectMode, let nid = store.activeInspectNpcId, !nid.isEmpty {
+                    Button {
+                        WuxiaHaptics.lightTap()
+                        store.isShowingMasterSheet = false
+                        store.inspectedSkillDesc = nil
+                        store.sendCommand("select \(nid)")
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "arrow.uturn.backward")
+                                .font(.system(size: 10.5, weight: .bold))
+                            Text("人物")
+                                .font(.system(size: 11.5, weight: .semibold))
+                        }
+                        .foregroundStyle(WuxiaTheme.bronzeGold)
+                        .padding(.horizontal, 9)
+                        .frame(height: 30)
+                        .background(WuxiaTheme.bronzeGold.opacity(0.14), in: Capsule())
+                        .overlay(Capsule().strokeBorder(WuxiaTheme.bronzeGold.opacity(0.45), lineWidth: 0.8))
+                    }
+                    .buttonStyle(.plain)
+                }
+            },
+            content: {
+                MasterTeachingSheet(
+                    store: store,
+                    onClose: { closeMasterPopup() }
+                )
+            }
+        )
+    }
+
+    private func packItemPopupCard(item: MudPackItem, availableSize: CGSize) -> some View {
+        adaptiveCenteredPopupCard(
+            icon: "cube.box.fill",
+            title: "器物端详",
+            availableSize: availableSize,
+            onClose: { closePackItemPopup() },
+            trailingChip: { EmptyView() },
+            content: {
+                PackItemDetailSheet(
+                    store: store,
+                    item: item,
+                    onOpenCustomForge: { target in
+                        store.selectedPackItemForDetail = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            store.customForgeTargetItem = target
+                        }
+                    },
+                    onClose: { closePackItemPopup() }
+                )
+            }
+        )
+    }
+
+    private func equippedItemPopupCard(equipped: MudEquippedSlotItem, availableSize: CGSize) -> some View {
+        adaptiveCenteredPopupCard(
+            icon: "shield.lefthalf.filled",
+            title: "已穿戴装备",
+            availableSize: availableSize,
+            onClose: { closeEquippedItemPopup() },
+            trailingChip: { EmptyView() },
+            content: {
+                EquippedSlotDetailSheet(
+                    store: store,
+                    equipped: equipped,
+                    onClose: { closeEquippedItemPopup() }
+                )
+            }
+        )
     }
 
     private func floatingWindowTitle(for tab: MudMainTab) -> String {

@@ -26,25 +26,6 @@ struct PackTabView: View {
                 warehouseSectionView
             }
         }
-        .sheet(item: $store.selectedPackItemForDetail) { item in
-            PackItemDetailSheet(
-                store: store,
-                item: item,
-                onOpenCustomForge: { target in
-                    store.selectedPackItemForDetail = nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
-                        store.customForgeTargetItem = target
-                    }
-                }
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(item: $store.customForgeTargetItem) { item in
-            CustomForgeSheet(store: store, item: item)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
-        }
         .alert("确认丢弃物品？", isPresented: Binding(
             get: { quickDropTarget != nil },
             set: { if !$0 { quickDropTarget = nil } }
@@ -335,12 +316,12 @@ struct PackTabView: View {
     }
 }
 
-/// 单个物品端详、批量使用 (`use <count> <id>` / `use all <id>`)、分解确认、精炼镶嵌抽屉
+/// 单个物品端详、批量使用 (`use <count> <id>` / `use all <id>`)、分解确认、精炼镶嵌居中弹窗内容体
 struct PackItemDetailSheet: View {
     @Bindable var store: MudGameStore
     let item: MudPackItem
     let onOpenCustomForge: (MudPackItem) -> Void
-    @Environment(\.dismiss) private var dismiss
+    var onClose: () -> Void = {}
 
     @State private var batchUseCount: Double = 1
     @State private var confirmDecompose = false
@@ -354,9 +335,7 @@ struct PackItemDetailSheet: View {
 
     var body: some View {
         let curItem = liveItem
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
                     WuxiaCard {
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
@@ -413,7 +392,7 @@ struct PackItemDetailSheet: View {
                                         ForEach(detail.commands) { act in
                                             WuxiaActionChip(act.name, style: .gold) {
                                                 store.sendCommand("packitem \(act.cmd) \(curItem.id)")
-                                                dismiss()
+                                                onClose()
                                             }
                                         }
                                     }
@@ -435,14 +414,14 @@ struct PackItemDetailSheet: View {
                                     Spacer()
                                     WuxiaActionChip("全部\(verb)", style: .gold) {
                                         store.sendCommand("use all \(curItem.id)")
-                                        dismiss()
+                                        onClose()
                                     }
                                 }
                                 Slider(value: $batchUseCount, in: 1...Double(max(2, curItem.count)), step: 1)
                                     .tint(WuxiaTheme.cinnabarRed)
                                 WuxiaActionChip("确认\(verb) \(Int(batchUseCount)) \(curItem.unit)", style: .primary) {
                                     store.sendCommand("use \(Int(batchUseCount)) \(curItem.id)")
-                                    dismiss()
+                                    onClose()
                                 }
                             }
                         }
@@ -464,7 +443,7 @@ struct PackItemDetailSheet: View {
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                         if curItem.canEquip {
                             WuxiaActionChip("穿戴上身", style: .primary) {
-                                store.sendCommand("eq \(curItem.id)"); dismiss()
+                                store.sendCommand("eq \(curItem.id)"); onClose()
                             }
                             WuxiaActionChip("精炼升星", style: .gold) {
                                 store.sendCommand("jinglian \(curItem.id)")
@@ -478,50 +457,50 @@ struct PackItemDetailSheet: View {
                             WuxiaActionChip("摘除宝石", style: .secondary) {
                                 store.sendCommand("unxiangqian \(curItem.id) all")
                                 store.sendCommand("pack", fromAutomation: true)
-                                dismiss()
+                                onClose()
                             }
                         }
                         if curItem.canUse {
                             WuxiaActionChip("\(curItem.primaryUseVerb)一次", style: .primary) {
-                                store.sendCommand("use \(curItem.id)"); dismiss()
+                                store.sendCommand("use \(curItem.id)"); onClose()
                             }
                             WuxiaActionChip("设为快捷", style: .secondary) {
-                                store.sendCommand("shortcut \(curItem.id)"); dismiss()
+                                store.sendCommand("shortcut \(curItem.id)"); onClose()
                             }
                         }
                         if curItem.canStudy {
                             WuxiaActionChip("研读秘籍", style: .primary) {
-                                store.sendCommand("study \(curItem.id)"); dismiss()
+                                store.sendCommand("study \(curItem.id)"); onClose()
                             }
                         }
                         if curItem.canOpen {
                             WuxiaActionChip("开启礼包", style: .primary) {
-                                store.sendCommand("open \(curItem.id)"); dismiss()
+                                store.sendCommand("open \(curItem.id)"); onClose()
                             }
                         }
                         if curItem.canCombine {
                             WuxiaActionChip("合成 1 次", style: .gold) {
-                                store.sendCommand("combine \(curItem.id)"); dismiss()
+                                store.sendCommand("combine \(curItem.id)"); onClose()
                             }
                             let maxBatch = curItem.combineCount > 0 ? (curItem.count / curItem.combineCount) : 1
                             if maxBatch > 1 {
                                 WuxiaActionChip("全部合成 (\(maxBatch)次)", style: .primary) {
-                                    store.sendCommand("combine \(curItem.id) \(maxBatch)"); dismiss()
+                                    store.sendCommand("combine \(curItem.id) \(maxBatch)"); onClose()
                                 }
                             }
                         }
                         WuxiaActionChip(curItem.isLocked ? "解除锁定" : "锁定保护", style: .secondary) {
-                            store.sendCommand("lockobj \(curItem.id)"); dismiss()
+                            store.sendCommand("lockobj \(curItem.id)"); onClose()
                         }
                         WuxiaActionChip("存入仓库", style: .secondary) {
-                            store.sendCommand("store \(curItem.count) \(curItem.id)"); dismiss()
+                            store.sendCommand("store \(curItem.count) \(curItem.id)"); onClose()
                         }
                         if curItem.canEquip && !curItem.isLocked {
                             WuxiaActionChip("分解装备", style: .danger) {
                                 if curItem.grade >= 5 {
                                     confirmDecompose = true
                                 } else {
-                                    store.sendCommand("fenjie \(curItem.id)"); dismiss()
+                                    store.sendCommand("fenjie \(curItem.id)"); onClose()
                                 }
                             }
                         }
@@ -535,62 +514,52 @@ struct PackItemDetailSheet: View {
                             }
                         }
                     }
-                }
-                .padding(16)
+        }
+        .padding(14)
+        .alert("确认分解高阶珍宝？", isPresented: $confirmDecompose) {
+            Button("取消", role: .cancel) {}
+            Button("确认分解", role: .destructive) {
+                store.sendCommand("fenjie \(item.id) ok")
+                onClose()
             }
-            .background(WuxiaTheme.canvasBackground)
-            .navigationTitle("器物端详")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("关闭") { dismiss() }
+        } message: {
+            Text("该装备为橙/红高阶神兵，分解后装备将销毁并按星级退还玄晶/元晶。")
+        }
+        .alert("确认清除精炼等级？", isPresented: $confirmUnjinglian) {
+            Button("取消", role: .cancel) {}
+            Button("确认清除", role: .destructive) {
+                store.sendCommand("unjinglian \(item.id)")
+                onClose()
+            }
+        } message: {
+            Text("清除后装备恢复初始星级，并全额退还已投入的玄晶或元晶（需扣除少量银两手续费）。")
+        }
+        .alert("确认丢弃该物品？", isPresented: $confirmDropSingle) {
+            Button("取消", role: .cancel) {}
+            Button("确认丢弃", role: .destructive) {
+                store.sendCommand("drop 1 \(item.id)")
+                onClose()
+            }
+        } message: {
+            Text("即将丢弃 1\(item.unit)「\(item.plainName)」，丢弃后无法找回。")
+        }
+        .confirmationDialog("选择丢弃「\(item.plainName)」的数量", isPresented: $showDropMultiSheet, titleVisibility: .visible) {
+            Button("丢弃 1 \(item.unit)", role: .destructive) {
+                store.sendCommand("drop 1 \(item.id)")
+                onClose()
+            }
+            let sliderCnt = Int(batchUseCount)
+            if sliderCnt > 1 && sliderCnt < item.count {
+                Button("丢弃 \(sliderCnt) \(item.unit)", role: .destructive) {
+                    store.sendCommand("drop \(sliderCnt) \(item.id)")
+                    onClose()
                 }
             }
-            .alert("确认分解高阶珍宝？", isPresented: $confirmDecompose) {
-                Button("取消", role: .cancel) {}
-                Button("确认分解", role: .destructive) {
-                    store.sendCommand("fenjie \(item.id) ok")
-                    dismiss()
-                }
-            } message: {
-                Text("该装备为橙/红高阶神兵，分解后装备将销毁并按星级退还玄晶/元晶。")
+            Button("全部丢弃（共 \(item.count) \(item.unit)）", role: .destructive) {
+                store.sendCommand("drop \(item.count) \(item.id)")
+                onClose()
             }
-            .alert("确认清除精炼等级？", isPresented: $confirmUnjinglian) {
-                Button("取消", role: .cancel) {}
-                Button("确认清除", role: .destructive) {
-                    store.sendCommand("unjinglian \(item.id)")
-                    dismiss()
-                }
-            } message: {
-                Text("清除后装备恢复初始星级，并全额退还已投入的玄晶或元晶（需扣除少量银两手续费）。")
-            }
-            .alert("确认丢弃该物品？", isPresented: $confirmDropSingle) {
-                Button("取消", role: .cancel) {}
-                Button("确认丢弃", role: .destructive) {
-                    store.sendCommand("drop 1 \(item.id)")
-                    dismiss()
-                }
-            } message: {
-                Text("即将丢弃 1\(item.unit)「\(item.plainName)」，丢弃后无法找回。")
-            }
-            .confirmationDialog("选择丢弃「\(item.plainName)」的数量", isPresented: $showDropMultiSheet, titleVisibility: .visible) {
-                Button("丢弃 1 \(item.unit)", role: .destructive) {
-                    store.sendCommand("drop 1 \(item.id)")
-                    dismiss()
-                }
-                let sliderCnt = Int(batchUseCount)
-                if sliderCnt > 1 && sliderCnt < item.count {
-                    Button("丢弃 \(sliderCnt) \(item.unit)", role: .destructive) {
-                        store.sendCommand("drop \(sliderCnt) \(item.id)")
-                        dismiss()
-                    }
-                }
-                Button("全部丢弃（共 \(item.count) \(item.unit)）", role: .destructive) {
-                    store.sendCommand("drop \(item.count) \(item.id)")
-                    dismiss()
-                }
-                Button("取消", role: .cancel) {}
-            }
+            Button("取消", role: .cancel) {}
         }
     }
 }

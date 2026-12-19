@@ -167,6 +167,7 @@ public final class MudGameStore {
     public var activeCharacterSection: Int = 0 // 0背包 1穿戴 2属性 3仓库
     public var activeBagFilterType: Int = -1   // -1全部 4装备 0丹药 1秘籍 2宝石 3材料
     public var selectedPackItemForDetail: MudPackItem?
+    public var selectedEquippedSlotForDetail: MudEquippedSlotItem?
     public var customForgeTargetItem: MudPackItem?
     public var activeMartialSubTab: Int = 0    // 0配招 1武功 2书架
     public var activeMarketMode: Int = 0       // 0奇珍商城 1全服拍卖行
@@ -3696,6 +3697,7 @@ public final class MudGameStore {
         activeCharacterSection = 0
         activeBagFilterType = -1
         selectedPackItemForDetail = nil
+        selectedEquippedSlotForDetail = nil
         customForgeTargetItem = nil
         activeMartialSubTab = 0
         activeMarketMode = 0
@@ -3794,6 +3796,7 @@ public final class MudGameStore {
         isShowingBuffFloat = false
         activeEntitySheet = nil
         selectedPackItemForDetail = nil
+        selectedEquippedSlotForDetail = nil
         customForgeTargetItem = nil
         if includeSdui {
             dismissActiveSduiModal()
@@ -3838,7 +3841,10 @@ public final class MudGameStore {
         case "entity":
             if !isOpen { activeEntitySheet = nil }
         case "pack_detail":
-            if !isOpen { selectedPackItemForDetail = nil }
+            if !isOpen {
+                selectedPackItemForDetail = nil
+                selectedEquippedSlotForDetail = nil
+            }
         case "custom_forge", "forge":
             if !isOpen { customForgeTargetItem = nil }
         case "buff":
