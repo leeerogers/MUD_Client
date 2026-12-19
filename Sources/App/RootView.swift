@@ -510,6 +510,47 @@ struct RootView: View {
 /// 底层始终常驻「江湖」主界面（不切换、不全屏遮盖），点击底部 8 个分页或右侧「社交 / 榜单」在屏幕中央弹出带 × 关闭的圆角悬浮卡片。
 /// 第一排：人物 · 武学 · 坊市 · 副本
 /// 第二排：历练 · 信箱 · 养成 · 设置
+private struct PopupContentHeightPreferenceKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
+    }
+}
+
+/// 单实例自适应高度弹窗内容容器：
+/// 只实例化一次 `content()`（杜绝 `ViewThatFits` 双实例切换触发 `onDisappear/onAppear` 清空展开态与 `@State`），
+/// 同时按真实内容高度紧致包裹（消除上下多余黑边留白），超出 `maxHeight` 时自动转为内部滚动。
+private struct AdaptivePopupScrollBody<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var measuredHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            content()
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(
+                            key: PopupContentHeightPreferenceKey.self,
+                            value: ceil(geo.size.height)
+                        )
+                    }
+                )
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onPreferenceChange(PopupContentHeightPreferenceKey.self) { newHeight in
+            guard newHeight > 1 else { return }
+            if abs(newHeight - measuredHeight) > 0.5 {
+                measuredHeight = newHeight
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: measuredHeight > 1 ? min(measuredHeight, maxHeight) : nil)
+        .frame(maxHeight: maxHeight)
+    }
+}
+
 struct MainTabShellView: View {
     @Bindable var store: MudGameStore
     var topSafeInset: CGFloat = 0
@@ -781,14 +822,9 @@ struct MainTabShellView: View {
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ViewThatFits(in: .vertical) {
+                AdaptivePopupScrollBody(maxHeight: maxBodyHeight) {
                     content()
-                    ScrollView {
-                        content()
-                    }
                 }
-                .frame(maxWidth: .infinity)
-                .frame(maxHeight: maxBodyHeight)
             }
         }
         .frame(width: cardWidth)

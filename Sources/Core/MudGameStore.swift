@@ -2303,6 +2303,7 @@ public final class MudGameStore {
             masterInspectFallbackNote = data["attack_fallback"].stringValue
             if let arr = data["items"].array {
                 masterSkills = arr.compactMap(parseSkillEntry)
+                inspectedSkillDesc = nil
                 activeEntitySheet = nil
                 isShowingMasterSheet = true
                 return

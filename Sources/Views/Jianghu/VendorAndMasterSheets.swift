@@ -213,6 +213,7 @@ struct MasterTeachingSheet: View {
     @State private var followerSubTab: Int = 0 // 0 随从武功, 1 书架研读
     @State private var followerSkillPendingAbandon: MudSkillEntry?
     @State private var showAllInspectedSkills: Bool = false
+    @State private var inspectExpandScope: String = "enables"
 
     private static let baseSlotNameMap: [String: String] = [
         "force": "基本内功",
@@ -270,8 +271,6 @@ struct MasterTeachingSheet: View {
         }
         .background(WuxiaTheme.canvasBackground)
         .onAppear {
-            store.inspectedSkillDesc = nil
-            showAllInspectedSkills = false
             if !isInspectMode {
                 store.sendCommand("score", fromAutomation: true)
             }
@@ -279,8 +278,9 @@ struct MasterTeachingSheet: View {
                 store.sendCommand("sbook", fromAutomation: true)
             }
         }
-        .onDisappear {
-            store.inspectedSkillDesc = nil
+        .onChange(of: store.activeInspectNpcId) { _, _ in
+            showAllInspectedSkills = false
+            inspectExpandScope = "enables"
         }
         .confirmationDialog(
             "处置随从武学「\(followerSkillPendingAbandon?.plainName ?? "")」",
@@ -346,7 +346,7 @@ struct MasterTeachingSheet: View {
                                 .foregroundStyle(WuxiaTheme.secondaryInk)
                         } else {
                             ForEach(store.masterInspectEnables) { en in
-                                let isEnExpanded = store.inspectedSkillDesc?.id == en.id
+                                let isEnExpanded = (inspectExpandScope == "enables" && store.inspectedSkillDesc?.id == en.id)
                                 VStack(alignment: .leading, spacing: 6) {
                                     Button {
                                         WuxiaHaptics.lightTap()
@@ -355,6 +355,7 @@ struct MasterTeachingSheet: View {
                                                 store.inspectedSkillDesc = nil
                                             }
                                         } else if let oid = skillOwnerId, !oid.isEmpty {
+                                            inspectExpandScope = "enables"
                                             store.sendCommand("checkskill \(en.id) \(oid)", fromAutomation: true)
                                         }
                                     } label: {
@@ -378,9 +379,16 @@ struct MasterTeachingSheet: View {
                                                 Text(MudRichText.parse(en.rawEval).attributed)
                                                     .font(.caption2)
                                             }
-                                            Image(systemName: isEnExpanded ? "chevron.up" : "info.circle")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(WuxiaTheme.secondaryInk)
+                                            HStack(spacing: 2) {
+                                                Image(systemName: isEnExpanded ? "chevron.up" : "info.circle")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                                Text(isEnExpanded ? "收起" : "信息")
+                                                    .font(.system(size: 11, weight: .semibold))
+                                            }
+                                            .foregroundStyle(isEnExpanded ? WuxiaTheme.bronzeGold : WuxiaTheme.secondaryInk)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background(WuxiaTheme.elevatedSlotBackground, in: Capsule())
                                         }
                                         .padding(.vertical, 4)
                                         .contentShape(Rectangle())
@@ -438,7 +446,7 @@ struct MasterTeachingSheet: View {
                     WuxiaCard(padding: 10) {
                         VStack(alignment: .leading, spacing: 6) {
                             ForEach(store.masterSkills) { msk in
-                                let isExpanded = store.inspectedSkillDesc?.id == msk.id
+                                let isExpanded = (inspectExpandScope == "all" && store.inspectedSkillDesc?.id == msk.id)
                                 VStack(alignment: .leading, spacing: 5) {
                                     Button {
                                         WuxiaHaptics.lightTap()
@@ -447,6 +455,7 @@ struct MasterTeachingSheet: View {
                                                 store.inspectedSkillDesc = nil
                                             }
                                         } else if let oid = skillOwnerId, !oid.isEmpty {
+                                            inspectExpandScope = "all"
                                             store.sendCommand("checkskill \(msk.id) \(oid)", fromAutomation: true)
                                         }
                                     } label: {
