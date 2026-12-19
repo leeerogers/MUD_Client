@@ -522,12 +522,17 @@ private struct PopupContentHeightPreferenceKey: PreferenceKey {
 /// 同时按真实内容高度紧致包裹（消除上下多余黑边留白），超出 `maxHeight` 时自动转为内部滚动。
 private struct AdaptivePopupScrollBody<Content: View>: View {
     let maxHeight: CGFloat
-    @ViewBuilder let content: () -> Content
+    let content: Content
     @State private var measuredHeight: CGFloat = 0
+
+    init(maxHeight: CGFloat, @ViewBuilder content: () -> Content) {
+        self.maxHeight = maxHeight
+        self.content = content()
+    }
 
     var body: some View {
         ScrollView {
-            content()
+            content
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .background(
                     GeometryReader { geo in
